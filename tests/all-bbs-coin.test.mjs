@@ -1,0 +1,39 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import vm from 'node:vm'
+import {fileURLToPath} from 'node:url'
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
+const read=file=>fs.readFileSync(path.join(root,'modules/bbs_coin/files',file),'utf8')
+const strip=s=>s.replace(/^import[\s\S]*?from [^\n]+\n/gm,'').replace(/^export default .*$/gm,'').replace(/^export \{.*$/gm,'').replace(/export (async )?function/g,'$1function').replace('export class','class')
+function harness(t,extra={}){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'all-coin-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const replies=[],calls=[],reports=[],settings={},user={mysUsers:{11:{ck:'test-only'}}};let current=true
+ const ctx={fs,path,process,console,setTimeout:fn=>{fn();return 0},pluginDir:dir,plugin:class{constructor(o){Object.assign(this,o)}},Runtime:class{},guardModule(){},moment:()=>({format:()=>''}),config:()=>settings,quoteEnabled:()=>false,logger:{error(){},warn(){},debug(){},mark(){}},taskIsCurrent:()=>current,
+ subscriptionRoute:e=>({bot:e.self_id,group:e.group_id,user:e.user_id,account:e.user_id,revision:'r'}),subscriptionMatches:(a,b)=>JSON.stringify(a)===JSON.stringify(b),scheduledEvent:(qq,g,r)=>({user_id:r.user||qq,originalUserId:r.account||qq,group_id:g,self_id:r.bot}),deliveryGroup:()=>({group:{sendMsg:async s=>replies.push(s)}}),
+ FORUMS:{gs:{name:'原神'},sr:{name:'星铁'},zzz:{name:'绝区零'}},listBbsOwners:async()=>['owner','duplicate'],createUser:async()=>user,listBbsAccounts:async(q,e)=>[{stuid:'11',cookie:'stoken='+q,alts:[]}],runCoinTask:async(a,{e})=>{calls.push({a,e});return {code:'done',stuid:a.stuid,gained:50,after:100,rows:[],pending:false}},queryCoin:async()=>({ok:true,total:100,todayTotal:50,canGet:0}),...extra}
+ vm.createContext(ctx);vm.runInContext(strip(read('apps/autoBbsCoin.js'))+';globalThis.app=new autoBbsCoin();',ctx)
+ ctx.app.reportGroup=async(g,agg)=>{reports.push({g,agg});return true}
+ const e={user_id:'master',group_id:'group',self_id:'bot',isGroup:true,isMaster:true,reply:async s=>replies.push(s)}
+ return {ctx,app:ctx.app,dir,e,replies,calls,reports,settings,file:path.join(dir,'data/bbs_coin.json'),stop:()=>{current=false}}
+}
+test('米游币只有准确新开关指令、旧个人开关全部移除',t=>{const h=harness(t);for(const [cmd,fn] of [['开启全部米游币签到','on'],['关闭全部米游币签到','off']]){const rule=h.app.rule.find(r=>new RegExp(r.reg).test('#'+cmd));assert.equal(rule.fnc,fn);assert.equal(rule.permission,'master')}for(const cmd of ['开启自动米游币','关闭自动米游币','自动米游币','自动米游币开启','自动米游币关闭'])assert.equal(h.app.rule.some(r=>new RegExp(r.reg).test('#'+cmd)),false)})
+test('仅群内主人可修改全量计划，普通用户无需订阅',async t=>{const h=harness(t);for(const e of [{...h.e,isMaster:false},{...h.e,isGroup:false}]){await h.app.on(e);await h.app.off(e)}assert.equal(fs.existsSync(h.file),false);await h.app.on(h.e);assert.equal(JSON.parse(fs.readFileSync(h.file)).all.bot.group,'group');assert.equal(h.calls.length,0)})
+test('清理旧个人订阅，不自动开启全量；全量开关重载保留',async t=>{const h=harness(t);fs.mkdirSync(path.dirname(h.file));fs.writeFileSync(h.file,JSON.stringify({old:{group:'old'}}));await h.app.runAll();assert.deepEqual(JSON.parse(fs.readFileSync(h.file)),{all:{}});assert.equal(h.calls.length,0);await h.app.on(h.e);vm.runInContext('globalThis.app=new autoBbsCoin();',h.ctx);await h.ctx.app.listSubs(h.e);assert.match(h.replies.at(-1),/已开启/);await h.ctx.app.off(h.e);assert.deepEqual(JSON.parse(fs.readFileSync(h.file)),{all:{}})})
+test('默认两点，已有自定义时间可用；多机器人单独关闭',async t=>{const h=harness(t);assert.equal(h.app.task.cron,'0 2 * * *');const c=harness(t,{config:()=>({bbs_coin_cron:'30 3 * * *'})});assert.equal(c.app.task.cron,'30 3 * * *');await h.app.on(h.e);await h.app.on({...h.e,self_id:'other'});await h.app.off(h.e);assert.equal(Object.keys(JSON.parse(fs.readFileSync(h.file)).all).join(), 'other')})
+test('全量遍历未订阅用户，重复米游社账号合并候选仅执行一次',async t=>{const h=harness(t);await h.app.on(h.e);await h.app.runAll();assert.equal(h.calls.length,1);assert.equal(h.calls[0].a.alts.length,1);assert.equal(h.calls[0].e.user_id,'owner');assert.equal(h.reports[0].agg.alreadyAcc,1);assert.equal(h.reports[0].agg.gained,50)})
+test('普通CK缺社区凭据按账号去重计失败，不能当作成功',async t=>{const h=harness(t,{listBbsAccounts:async()=>[]});await h.app.on(h.e);await h.app.runAll();assert.equal(h.calls.length,0);assert.equal(h.reports[0].agg.missing,1);assert.equal(h.reports[0].agg.failed,1);assert.equal(h.reports[0].agg.alreadyAcc,0)})
+test('其他属主提供同账号有效凭据时不重复算缺失',async t=>{const h=harness(t,{listBbsAccounts:async q=>q==='owner'?[]:[{stuid:'11',cookie:'stoken=live',alts:[]}]});await h.app.on(h.e);await h.app.runAll();assert.equal(h.calls.length,1);assert.equal(h.reports[0].agg.missing,0)})
+test('已解绑空账号不能复活旧记录，读取异常单独计数',async t=>{const h=harness(t,{createUser:async q=>{if(q==='duplicate')throw new Error('read');return {mysUsers:{}}},listBbsAccounts:async()=>[]});await h.app.on(h.e);await h.app.runAll();assert.equal(h.calls.length,0);assert.equal(h.reports[0].agg.readErrors,1);assert.equal(h.reports[0].agg.missing,0)})
+test('中途关闭或模块失效停止后续请求及群回报',async t=>{const h=harness(t);await h.app.on(h.e);h.ctx.listBbsAccounts=async()=>{await h.app.off(h.e);return [{stuid:'11',cookie:'fixture',alts:[]}]};await h.app.runAll();assert.equal(h.calls.length,0);assert.equal(h.reports.length,0)})
+test('与游戏共用互斥队列：定时等待、手动拒绝重入、完成释放',async t=>{const h=harness(t);let release;const gameSource=fs.readFileSync(path.join(root,'modules/auto_sign/files/apps/autoSign.js'),'utf8');vm.runInContext('(function(){'+strip(gameSource)+';globalThis.gameApp=new autoSign();})()',h.ctx);const first=h.ctx.gameApp._withLock(()=>new Promise(r=>{release=r}),h.e);assert.equal(vm.runInContext('running.has(pluginDir)',h.ctx),true);await h.app.runNow(h.e);assert.match(h.replies.at(-1),/正在执行/);let ran=false;const next=h.app._withLock(async()=>{ran=true});assert.equal(ran,false);release();await first;await next;assert.equal(ran,true)})
+test('个人手动签到与余额保持可用且不创建自动计划',async t=>{const h=harness(t);await h.app.runNow(h.e);await h.app.balance(h.e);assert.equal(h.calls.length,1);assert.equal(fs.existsSync(h.file),false);assert.match(h.replies.at(-1),/米游币余额/)})
+test('汇总渲染失败发送文字，包含缺凭据和读取错误',async t=>{const h=harness(t,{listBbsAccounts:async()=>[]});h.app.reportGroup=async()=>false;await h.app.on(h.e);await h.app.runAll();assert.match(h.replies.at(-1),/失败 1.*缺少登录凭据 1/)})
+function ownerHarness(t,extra={}){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'coin-owners-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+ const ctx={fs,path,process:{cwd:()=>dir},console,config:()=>({}),DEFAULT_GSUID_DB_CANDIDATES:[],resolveConfiguredPaths:()=>[],getStokenDirs:()=>[],withReadonlyDb:async()=>[],...extra};vm.createContext(ctx);vm.runInContext(strip(read('utils/bbsCoinClient.js'))+';globalThis.list=listBbsOwners;',ctx);return {dir,ctx}
+}
+test('属主遍历覆盖绑定库、stoken目录和GsData并去重',async t=>{const h=ownerHarness(t);const db=path.join(h.dir,'data/db/data.db'),tokens=path.join(h.dir,'tokens'),gs=path.join(h.dir,'GsData.db');fs.mkdirSync(path.dirname(db),{recursive:true});fs.writeFileSync(db,'');fs.writeFileSync(gs,'');fs.mkdirSync(tokens);fs.writeFileSync(path.join(tokens,'u2.yaml'),'');fs.writeFileSync(path.join(tokens,'u3.yaml'),'');h.ctx.getStokenDirs=()=>[tokens];h.ctx.resolveConfiguredPaths=()=>[gs];h.ctx.withReadonlyDb=async f=>f===db?[{id:'u1'},{id:'u2'}]:[{user_id:'u4'}];assert.equal(JSON.stringify(await h.ctx.list()),JSON.stringify(['u1','u2','u3','u4']))})
+test('属主库不可读必须报错，不能当成全部成功',async t=>{const h=ownerHarness(t,{withReadonlyDb:async()=>null});const db=path.join(h.dir,'data/db/data.db');fs.mkdirSync(path.dirname(db),{recursive:true});fs.writeFileSync(db,'');await assert.rejects(h.ctx.list,/无法读取/)})

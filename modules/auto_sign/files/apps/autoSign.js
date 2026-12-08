@@ -1,20 +1,9 @@
 import { taskIsCurrent } from '../utils/taskLifecycle.js'
-import { subscriptionRoute, deliveryGroup, scheduledEvent, canChangeSubscription, ownsSubscription, subscriptionMatches } from '../utils/delivery.js'
-/**
- * 米游社自动签到（原神 / 星铁 / 绝区零 / 星布谷地）
- *
- * - 用户 opt-in 订阅：发 #原神自动签到 后才纳入每日自动签，仿体力推送的显式订阅
- * - 手动签到：#原神签到 / #星铁签到 / #绝区零签到 —— 立即签一次并回报结果
- * - 每日 cron 定时按「订阅群」分组：一次性把该群所有订阅者、所有游戏签完，
- *   汇总成一张统计图发到群里（不再逐用户 @ 回报）
- * - 所有签到相关指令仅支持群内使用，私聊一律拒绝
- * - 签到走 utils/signClient.js（稳定 device_id + 真 device_fp），弹验证码概率低
- *
- * 指令（仅群内）：
- *   #原神签到 / #星铁签到 / #绝区零签到 / #星布谷地签到        立即签一次
- *   #原神自动签到 / #原神自动签到开启          开启每日自动签（星铁/绝区零/星布谷地同理）
- *   #原神自动签到关闭                          关闭
- *   #签到列表 / #自动签到列表                  查看自己的订阅
+import { subscriptionRoute, deliveryGroup, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
+/** 米游社签到：保留个人手动签到，主人统一管理全部 CK 的每日自动签到。
+ * #全部签到（群友仅本人；主人bot全部账号），#开启自动签到 / #关闭自动签到（仅主人）
+ * #原神签到 / #星铁签到 / #绝区零签到 / #星布谷地签到（个人手动）
+ * #签到列表 / #签到状态 / #签到查询（可加“自动”前缀）
  */
 
 import fs from 'fs'
@@ -23,6 +12,8 @@ import moment from 'moment'
 import plugin from '../../../lib/plugins/plugin.js'
 import Runtime from '../../../lib/plugins/runtime.js'
 import { createUser, hasRuntimeBinding } from '../utils/userBind.js'
+import { getServer } from '../utils/mysClient.js'
+import { getAllSignOwners, discoverSignAccounts } from '../utils/allSignAccounts.js'
 import { getSignAccounts } from '../utils/signAccounts.js'
 import { getHygSignAccounts } from '../utils/hygAccounts.js'
 import { findStokenEntry, stokenToCookie } from '../utils/auth.js'
@@ -35,8 +26,10 @@ import { guardModule } from '../utils/modules.js'
 const DATA_DIR = path.join(pluginDir, 'data')
 const CONFIG_FILE = path.join(DATA_DIR, 'auto_sign.json')
 
-// 默认凌晨随机分钟，避开整点风控高峰
-const DEFAULT_CRON = '23 0 * * *'
+// 全部账号统一在凌晨 2 点开始。
+const DEFAULT_CRON = '0 2 * * *'
+const LOCK_KEY = Symbol.for('xhh-TL.auto-sign.running.v2')
+const running = globalThis[LOCK_KEY] || (globalThis[LOCK_KEY] = new Map())
 
 const GAMES = ['gs', 'sr', 'zzz', 'hyg']
 
@@ -56,7 +49,7 @@ const GAME_ICON = {
 }
 
 // ============ 配置读写 ============
-// 结构：{ gs: { "<qq>": { group: "123"|"" } }, sr: {...}, zzz: {...} }
+// 结构：{ all: { "<bot>": { group, bot, user, account, revision } } }
 function ensureDir() {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true })
@@ -64,22 +57,17 @@ function ensureDir() {
 }
 
 function loadSubs() {
-  const empty = () => {
-    const o = {}
-    for (const g of GAMES) o[g] = {}
-    return o
-  }
   try {
     if (fs.existsSync(CONFIG_FILE)) {
       const data = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) || {}
-      const subs = {}
-      for (const g of GAMES) subs[g] = data[g] || {}
+      const subs = { all: data.all || {} }
+      if (GAMES.some(game => Object.hasOwn(data, game)) && !saveSubs(subs)) throw new Error('旧订阅清理失败')
       return subs
     }
   } catch (err) {
-    logger?.error?.(`[xhh-TL][自动签到] 读取配置失败: ${err.message}`)
+    logger?.error?.('[xhh-TL][自动签到] 读取配置失败: ' + err.message)
   }
-  return empty()
+  return { all: {} }
 }
 
 function saveSubs(subs) {
@@ -108,16 +96,9 @@ export class autoSign extends plugin {
       event: 'message',
       priority: -Infinity,
       rule: [
-        // 自动签到（关闭）— 先于开启匹配
-        { reg: `^\\s*#?${GAME_ALIAS.gs}自动签到\\s*(?:关闭|关|取消|停止)\\s*$`, fnc: 'offGs' },
-        { reg: `^\\s*#?${GAME_ALIAS.sr}自动签到\\s*(?:关闭|关|取消|停止)\\s*$`, fnc: 'offSr' },
-        { reg: `^\\s*#?${GAME_ALIAS.zzz}自动签到\\s*(?:关闭|关|取消|停止)\\s*$`, fnc: 'offZzz' },
-        { reg: `^\\s*#?${GAME_ALIAS.hyg}自动签到\\s*(?:关闭|关|取消|停止)\\s*$`, fnc: 'offHyg' },
-        // 自动签到（开启）
-        { reg: `^\\s*#?${GAME_ALIAS.gs}自动签到\\s*(?:开启|开|打开)?\\s*$`, fnc: 'onGs' },
-        { reg: `^\\s*#?${GAME_ALIAS.sr}自动签到\\s*(?:开启|开|打开)?\\s*$`, fnc: 'onSr' },
-        { reg: `^\\s*#?${GAME_ALIAS.zzz}自动签到\\s*(?:开启|开|打开)?\\s*$`, fnc: 'onZzz' },
-        { reg: `^\\s*#?${GAME_ALIAS.hyg}自动签到\\s*(?:开启|开|打开)?\\s*$`, fnc: 'onHyg' },
+        { reg: '^\\s*#?全部签到\\s*$', fnc: 'signAll' },
+        { reg: '^\\s*#?开启自动签到\\s*$', fnc: 'onAll', permission: 'master' },
+        { reg: '^\\s*#?关闭自动签到\\s*$', fnc: 'offAll', permission: 'master' },
         // 立即签到
         { reg: `^\\s*#?${GAME_ALIAS.gs}签到\\s*$`, fnc: 'signGs' },
         { reg: `^\\s*#?${GAME_ALIAS.sr}签到\\s*$`, fnc: 'signSr' },
@@ -128,15 +109,104 @@ export class autoSign extends plugin {
       ],
     })
 
-    if (cfg.auto_sign_enable !== false) {
-      this.task = {
-        name: 'xhh-TL-米游社自动签到',
-        cron,
-        fnc: () => this.runAll(),
-        log: false,
+    loadSubs() // 一次性清理旧个人自动签到订阅，不自动开启全量计划。
+    this.task = cfg.auto_sign_enable !== false
+      ? { name: 'xhh-TL-米游社全部自动签到', cron, fnc: () => this.runAll(), log: false }
+      : { name: '', fnc: '', cron: '' }
+  }
+
+  // 全量操作仅主人可用；群管理权限不等同于机器人主人。
+  _masterGroup(e) {
+    if (this._groupOnly(e)) return false
+    if (!e.isMaster) { e.reply('仅机器人主人可以管理全部账号签到', quoteEnabled()); return false }
+    return true
+  }
+
+  async onAll(e) {
+    if (!this._masterGroup(e) || this._disabled(e)) return true
+    const subs = loadSubs(), route = subscriptionRoute(e)
+    subs.all[route.bot] = route
+    if (!saveSubs(subs)) { await e.reply('保存自动签到设置失败，请稍后重试', quoteEnabled()); return true }
+    const cron = config().auto_sign_cron || DEFAULT_CRON
+    await e.reply('已开启全部账号自动签到' + (cron === DEFAULT_CRON ? '，每天凌晨 2 点开始' : '，按锅巴设置的签到时间执行') + '\n自动读取 bot 保存的存活 CK，签到全部支持的游戏角色，汇总发到本群。\n发送 #全部签到 立即执行；#关闭自动签到 停用。', quoteEnabled())
+    return true
+  }
+
+  async offAll(e) {
+    if (!this._masterGroup(e)) return true
+    const subs = loadSubs(), bot = subscriptionRoute(e).bot
+    if (!subs.all[bot]) { await e.reply('当前机器人尚未开启全部账号自动签到', quoteEnabled()); return true }
+    delete subs.all[bot]
+    if (!saveSubs(subs)) { await e.reply('保存自动签到设置失败，请稍后重试', quoteEnabled()); return true }
+    await e.reply('已关闭全部账号自动签到', quoteEnabled())
+    return true
+  }
+
+  async _withLock(fn, e = null) {
+    while (running.has(pluginDir)) {
+      if (e) { await e.reply('签到任务正在执行，请等待本轮完成', quoteEnabled()); return false }
+      await running.get(pluginDir)
+    }
+    if (!taskIsCurrent() || config().auto_sign_enable === false) return false
+    let release
+    running.set(pluginDir, new Promise(resolve => { release = resolve }))
+    try { return await fn() } finally { running.delete(pluginDir); release() }
+  }
+
+  async signAll(e) {
+    if (this._groupOnly(e) || this._disabled(e)) return true
+    await this._withLock(async () => {
+      await e.reply(e.isMaster ? '开始全部签到，正在读取 bot 保存的 CK 和游戏角色，请稍候…' : '开始个人全部签到，正在读取你绑定的账号和游戏角色，请稍候…', quoteEnabled())
+      try {
+        const route = subscriptionRoute(e)
+        await this.runGlobal(route, new Map(), e, e.isMaster ? null : route.account)
       }
-    } else {
-      this.task = { name: '', fnc: '', cron: '' }
+      catch (error) { logger?.error?.('[xhh-TL][全部签到] 执行失败：' + error.message); await e.reply('全部签到执行失败，请稍后重试；已完成的签到不会撤销', quoteEnabled()) }
+    }, e)
+    return true
+  }
+
+  async runGlobal(route, cache = new Map(), manual = null, personalOwner = null) {
+    const current = () => taskIsCurrent() && config().auto_sign_enable !== false && (manual || subscriptionMatches(loadSubs().all[route.bot], route))
+    const agg = { stillCurrent: current, participants: new Set(), games: {} }
+    for (const game of GAMES) agg.games[game] = { ok: 0, already: 0, expired: 0, fail: 0 }
+    const start = Date.now(), seen = new Set(), roles = new Set()
+    let readErrors = 0
+    const owners = personalOwner === null ? await getAllSignOwners() : [String(personalOwner)]
+    for (const qq of owners) {
+      if (!current()) break
+      try {
+        // 不借用发起主人的 user/account，逐个创建真实 CK 属主上下文。
+        const event = this.makeFakeE(qq, route.group, { ...route, user: qq, account: qq })
+        const user = await createUser(qq, event)
+        const found = await discoverSignAccounts(user, { e: event, qq, seen, current })
+        readErrors += found.errors.length
+        for (const game of GAMES) {
+          if (!current()) break
+          const accounts = found.games[game].filter(a => {
+            const key = game + ':' + a.region + ':' + a.uid
+            if (roles.has(key)) return false
+            roles.add(key); return true
+          })
+          if (!accounts.length) continue
+          const results = await this.signUserGame(event, qq, game, null, { user, found: { accounts, errors: [] }, current, cache })
+          if (results.length) agg.participants.add(String(qq))
+          for (const result of results) this._tally(agg.games[game], result.code)
+        }
+      } catch (error) {
+        readErrors++
+        logger?.warn?.('[xhh-TL][全部签到] 账号读取失败：' + (error?.name || 'Error'))
+      }
+    }
+    if (!current()) return
+    const gid = JSON.stringify([route.bot, String(route.group)])
+    const reported = await this.reportGroup(gid, agg, this._fmtCost(Date.now() - start))
+    const count = Object.values(agg.games).reduce((n, b) => n + b.ok + b.already + b.expired + b.fail, 0)
+    if (readErrors || !count || !reported) {
+      const failed = Object.values(agg.games).reduce((n, b) => n + b.expired + b.fail, 0)
+      const text = (count ? '全部签到完成：成功 ' + (count - failed) + '，失败 ' + failed + '。' : '本轮没有可签到的游戏角色。') + (readErrors ? '有 ' + readErrors + ' 项账号或角色读取失败，请检查登录状态后重试。' : (!count ? '请先扫码登录并确认账号下有支持的游戏角色。' : ''))
+      if (manual) await manual.reply(text, quoteEnabled())
+      else if (current()) await deliveryGroup(route.group, route.bot).group.sendMsg(text)
     }
   }
 
@@ -164,6 +234,12 @@ export class autoSign extends plugin {
   async signHyg(e) { return this._signNow(e, 'hyg') }
 
   async _signNow(e, game) {
+    if (this._groupOnly(e) || this._disabled(e)) return true
+    await this._withLock(() => this._signNowUnlocked(e, game), e)
+    return true
+  }
+
+  async _signNowUnlocked(e, game) {
     if (this._groupOnly(e)) return true
     if (this._disabled(e)) return true
     const label = GAME_LABEL[game]
@@ -189,87 +265,13 @@ export class autoSign extends plugin {
     return true
   }
 
-  // -------- 开启订阅 --------
-  async onGs(e) { return this._on(e, 'gs') }
-  async onSr(e) { return this._on(e, 'sr') }
-  async onZzz(e) { return this._on(e, 'zzz') }
-  async onHyg(e) { return this._on(e, 'hyg') }
-
-  async _on(e, game) {
-    if (this._groupOnly(e)) return true
-    if (this._disabled(e)) return true
-    const label = GAME_LABEL[game]
-
-    // 与手动 / 定时签到共用同一份角色归属，不能只凭 UID 或任意 CK 判断。
-    let uidList
-    try {
-      const user = await createUser(e.user_id, e)
-      const found = await this._accounts(user, game, e, e.user_id)
-      if (found.errors.length) { await e.reply(found.errors.map(x => `${x.uid}：${x.msg}`).join('\n'), quoteEnabled()); return true }
-      uidList = found.accounts.map(account => account.uid)
-    } catch (err) {
-      logger?.error?.(`[xhh-TL][自动签到] 枚举 UID 失败 ${e.user_id}/${game}: ${err.message}`)
-      e.reply('读取账号失败，请稍后重试~', quoteEnabled())
-      return true
-    }
-    if (!uidList.length && game === 'hyg') {
-      e.reply('当前米游社账号没有星布谷地角色，请先进入游戏创建角色并完成米游社扫码登录', quoteEnabled())
-      return true
-    }
-    if (!uidList.length) {
-      e.reply(`你还没有绑定${label}账号，请先【#扫码登录】米游社后再开启自动签到~`, quoteEnabled())
-      return true
-    }
-
-    const subs = loadSubs()
-    if(!canChangeSubscription(subs[game][String(e.user_id)],e))return true
-    subs[game][String(e.user_id)] = subscriptionRoute(e)
-    if (!saveSubs(subs)) { await e.reply('保存签到订阅失败，请稍后重试', quoteEnabled()); return true }
-    e.reply(
-      `✅ 已开启${label}每日自动签到（名下 ${uidList.length} 个 UID）\n发送 #${label}签到 可立即签一次`,
-      true,
-    )
-    return true
-  }
-
-  // -------- 关闭订阅 --------
-  async offGs(e) { return this._off(e, 'gs') }
-  async offSr(e) { return this._off(e, 'sr') }
-  async offZzz(e) { return this._off(e, 'zzz') }
-  async offHyg(e) { return this._off(e, 'hyg') }
-
-  async _off(e, game) {
-    if (this._groupOnly(e)) return true
-    const label = GAME_LABEL[game]
-    const subs = loadSubs()
-    const qq = String(e.user_id)
-    if (subs[game][qq]) {
-      if(!canChangeSubscription(subs[game][qq],e))return true
-      delete subs[game][qq]
-      if (!saveSubs(subs)) { await e.reply('保存签到订阅失败，请稍后重试', quoteEnabled()); return true }
-      e.reply(`已关闭${label}自动签到`, quoteEnabled())
-    } else {
-      e.reply(`你还没有开启${label}自动签到`, quoteEnabled())
-    }
-    return true
-  }
-
-  // -------- 列表 --------
+  // -------- 全量计划状态 --------
   async listSubs(e) {
     if (this._groupOnly(e)) return true
-    const subs = loadSubs()
-    const qq = String(e.user_id)
-    const lines = ['📋 你的自动签到订阅：']
-    let has = false
-    for (const game of GAMES) {
-      if (subs[game][qq] && ownsSubscription(subs[game][qq],e)) {
-        has = true
-        const g = subs[game][qq].group
-        lines.push(`· ${GAME_LABEL[game]}：已开启${g ? `（群 ${g} 回报）` : '（私聊回报）'}`)
-      }
-    }
-    if (!has) lines.push('（暂无，发送 #原神自动签到 试试）')
-    e.reply(lines.join('\n'), quoteEnabled())
+    const route = loadSubs().all[String(e.self_id ?? e.bot?.uin ?? '')]
+    await e.reply(route
+      ? '全部账号自动签到：已开启\n执行时间：' + (config().auto_sign_cron || DEFAULT_CRON) + '\n汇总群：' + route.group
+      : '全部账号自动签到：未开启\n请机器人主人发送 #开启自动签到，每天凌晨 2 点开始。', quoteEnabled())
     return true
   }
 
@@ -281,17 +283,20 @@ export class autoSign extends plugin {
     return game === 'hyg' ? getHygSignAccounts(user, { e, qq }) : { accounts: getSignAccounts(user, game), errors: [] }
   }
 
-  async signUserGame(e, qq, game, realE = null) {
+  async signUserGame(e, qq, game, realE = null, prepared = null) {
     const results = []
     const event = realE || e
-    const user = await createUser(qq, event)
-    const found = await this._accounts(user, game, event, qq)
+    const user = prepared?.user || await createUser(qq, event)
+    const found = prepared?.found || await this._accounts(user, game, event, qq)
     const accounts = found.accounts
     results.push(...found.errors)
     logger?.debug?.(`[xhh-TL][自动签到] ${qq}/${game} 可签角色=${accounts.map(({ uid, ltuid }) => `${uid}@${ltuid}`).join(',') || '无'}`)
     if (!accounts.length) return results
 
     for (const { uid, ltuid, ck: boundCk, region, sourceUid, sourceGame } of accounts) {
+      if (!taskIsCurrent() || config().auto_sign_enable === false || (prepared?.current && !prepared.current())) break
+      const key = game + ':' + (region || getServer(uid, game)) + ':' + uid
+      if (prepared?.cache?.has(key)) { results.push(prepared.cache.get(key)); continue }
       try {
         let ck = boundCk
         // 无宿主的旧版 stoken 用户仍可换完整 CK，但只能换本角色属主的凭证。
@@ -312,6 +317,7 @@ export class autoSign extends plugin {
           e: event, qq, region, bindingUid: sourceUid, bindingGame: sourceGame,
         }
         const r = await signOne(uid, ck, game, opts)
+        prepared?.cache?.set(key, r)
         logger?.debug?.(`[xhh-TL][自动签到] ${qq}/${game} uid=${uid} ltuid=${ltuid} 结果=${r.code}`)
         results.push(r)
       } catch (err) {
@@ -326,54 +332,16 @@ export class autoSign extends plugin {
   }
 
   // ============ 定时全量签到 ============
-  // 按订阅群分组：一次性把该群所有订阅者、所有游戏签完，
-  // 汇总成一张统计图发到群里，不再逐用户 @ 回报。
   async runAll() {
-    const cfg = config()
-    if (cfg.auto_sign_enable === false) return
-    const subs = loadSubs()
-
-    // 汇总订阅计划：groupId -> Array<{ qq, game }>（无群的订阅跳过，不支持私聊）
-    const plan = {}
-    for (const game of GAMES) {
-      for (const qq of Object.keys(subs[game])) {
-        const sub = subs[game][qq]
-        if (!sub || !sub.group) continue
-        const gid = JSON.stringify([sub.bot || '', String(sub.group)])
-        ;(plan[gid] || (plan[gid] = [])).push({ qq, game, route:sub })
+    if (config().auto_sign_enable === false) return
+    return this._withLock(async () => {
+      const cache = new Map()
+      for (const route of Object.values(loadSubs().all)) {
+        if (!taskIsCurrent()) break
+        try { await this.runGlobal(route, cache) }
+        catch (error) { logger?.error?.('[xhh-TL][全部签到] 定时执行失败：' + error.message) }
       }
-    }
-
-    for (const gid of Object.keys(plan)) {
-      const startTs = Date.now()
-      const stillCurrent=()=>plan[gid].every(({qq,game,route})=>subscriptionMatches(loadSubs()[game]?.[qq],route))
-      if(!taskIsCurrent()||!stillCurrent())continue
-      const agg = { stillCurrent, participants: new Set(), games: {} }
-      for (const g of GAMES) agg.games[g] = { ok: 0, already: 0, expired: 0, fail: 0 }
-
-      for (const { qq, game, route } of plan[gid]) {
-        try {
-          if(!taskIsCurrent()||!stillCurrent())break
-          const fakeE = this.makeFakeE(qq, route.group, route)
-          const results = await this.signUserGame(fakeE, route.account || qq, game, null)
-          if (results.length) {
-            agg.participants.add(String(qq))
-            for (const r of results) this._tally(agg.games[game], r.code)
-          }
-        } catch (err) {
-          logger?.error?.(`[xhh-TL][自动签到] ${GAME_LABEL[game]} ${qq} 定时签到失败: ${err.message}`)
-        }
-        // 账号/用户间间隔，降低风控
-        await new Promise((r) => setTimeout(r, 1500 + Math.floor(Math.random() * 1500)))
-      }
-
-      const totalCost = this._fmtCost(Date.now() - startTs)
-      try {
-        await this.reportGroup(gid, agg, totalCost)
-      } catch (err) {
-        logger?.error?.(`[xhh-TL][自动签到] 群 ${gid} 汇总回报失败: ${err.message}`)
-      }
-    }
+    })
   }
 
   /** 把单条签到结果码累加进该游戏的统计桶 */
@@ -442,6 +410,7 @@ export class autoSign extends plugin {
         .map(([g, b]) => `${g} 签上${b.ok}/已签${b.already}/失效${b.expired}/失败${b.fail}`)
         .join('，')
       logger?.mark?.(`[xhh-TL][自动签到] 已发送群 ${gid} 汇总图（${rows.length} 个游戏，未签 ${unsigned}${detail ? `；${detail}` : ''}）`)
+      return true
     } catch (err) {
       logger?.error?.(`[xhh-TL][自动签到] 群 ${gid} 汇总图发送失败: ${err.message}`)
     }
@@ -496,8 +465,6 @@ export default autoSign
 
 // 关掉 auto_sign_enable 后，签到与自动签到订阅指令都不再响应
 guardModule(autoSign, 'auto_sign', [
-  'offGs', 'offSr', 'offZzz', 'offHyg',
-  'onGs', 'onSr', 'onZzz', 'onHyg',
   'signGs', 'signSr', 'signZzz', 'signHyg',
-  'listSubs',
+  'listSubs', 'signAll', 'onAll', 'offAll',
 ])

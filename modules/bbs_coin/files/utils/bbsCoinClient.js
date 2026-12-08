@@ -28,7 +28,7 @@ import { solveByLocalService } from './mysVerify.js'
 import { cookiePart } from './auth.js'
 import { createUser, getAliveMysIds, hasRuntimeBinding } from './userBind.js'
 import { getDeletedMap, fingerprintStoken, removeDeleted } from './deletedCk.js'
-import { getStokenCandidateFiles, config, resolveConfiguredPaths, DEFAULT_GSUID_DB_CANDIDATES } from './pluginConfig.js'
+import { getStokenCandidateFiles, getStokenDirs, config, resolveConfiguredPaths, DEFAULT_GSUID_DB_CANDIDATES } from './pluginConfig.js'
 import { withReadonlyDb, getSqliteDriver, sqliteUnavailableMessage } from './sqlite.js'
 
 const log = {
@@ -762,3 +762,26 @@ export async function listBbsAccounts(qq, e = null) {
 
 export { FORUMS }
 export default { runCoinTask, queryCoin, listBbsAccounts, FORUMS }
+
+/** 全量任务属主来源；只枚举ID，凭据仍由listBbsAccounts按存活绑定读取。 */
+export async function listBbsOwners() {
+  const owners = new Set()
+  const database = path.join(process.cwd(), 'data/db/data.db')
+  if (fs.existsSync(database)) {
+    const rows = await withReadonlyDb(database, db => db.all('SELECT id FROM Users'))
+    if (!Array.isArray(rows)) throw new Error('无法读取账号数据库')
+    for (const row of rows) if (row.id) owners.add(String(row.id))
+  }
+  for (const dir of getStokenDirs()) {
+    if (!fs.existsSync(dir)) continue
+    for (const item of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (item.isFile() && item.name.endsWith('.yaml')) owners.add(item.name.slice(0, -5))
+    }
+  }
+  for (const file of gsuidDbPaths()) {
+    const rows = await withReadonlyDb(file, db => db.all('SELECT DISTINCT user_id FROM gsuser'))
+    if (!Array.isArray(rows)) throw new Error('无法读取米游社账号数据库')
+    for (const row of rows) if (row.user_id) owners.add(String(row.user_id))
+  }
+  return [...owners].sort()
+}

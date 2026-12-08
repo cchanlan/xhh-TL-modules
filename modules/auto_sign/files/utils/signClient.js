@@ -117,7 +117,8 @@ async function doSignOne(uid, cookie, game = 'gs', opts = {}) {
   if (!actId) return { code: 'fail', msg: `不支持的游戏: ${game}`, game, uid }
   if (!uid || !cookie) return { code: 'expired', msg: '登录信息不完整，请【#扫码登录】', game, uid }
 
-  const server = game === 'hyg' ? String(opts.region || '') : getServer(String(uid), game)
+  // 全量发现使用官方角色区服；个人旧入口未传区服时沿用 UID 推导。
+  const server = String(opts.region || (game === 'hyg' ? '' : getServer(String(uid), game)))
   if (!/^[a-zA-Z0-9_]+$/.test(server)) return { code: 'fail', msg: `${label} 角色区服缺失，请重新查询角色`, game, uid }
   const deviceUid = opts.bindingUid || uid
 

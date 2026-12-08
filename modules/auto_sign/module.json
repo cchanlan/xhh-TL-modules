@@ -1,11 +1,12 @@
 {
   "id": "auto_sign",
   "label": "米游社自动签到",
-  "description": "原神、星铁、绝区零、星布谷地手动签到与每日自动签到。",
+  "description": "四游戏个人签到与全部 CK 角色签到，主人可开启每日凌晨 2 点全量自动签到。",
   "coreApi": 2,
   "dependencies": [
     "shared_account",
-    "shared_fonts"
+    "shared_fonts",
+    "shared_sqlite"
   ],
   "entries": [
     {
@@ -20,7 +21,8 @@
     "resources/auto_sign/auto_sign.html",
     "utils/signClient.js",
     "utils/hygAccounts.js",
-    "resources/auto_sign/hyg.png"
+    "resources/auto_sign/hyg.png",
+    "utils/allSignAccounts.js"
   ],
   "minCoreVersion": "2.1.0",
   "minNodeVersion": "18.17.0"

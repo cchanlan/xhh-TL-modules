@@ -1,27 +1,9 @@
 import { taskIsCurrent } from '../utils/taskLifecycle.js'
-import { subscriptionRoute, deliveryGroup, scheduledEvent, canChangeSubscription, ownsSubscription, subscriptionMatches } from '../utils/delivery.js'
-/**
- * 米游币社区任务 —— 每日自动版块签到赚米游币
- *
- * 规则已变：各版块共享进度，任一版块签一次即拿满当日奖励（浏览/点赞/分享已取消）。
- *
- * 与 autoSign.js（游戏签到领原石）是两套独立功能，互不影响：
- *   autoSign  : 游戏 UID 维度，认证 cookie_token，签到领原石
- *   本模块    : 米游社账号(stuid) 维度，认证 stoken，做社区任务赚米游币
- *
- * 移植自 xiaoyao-cvs-plugin 的「米游社签到」，改为本插件的 opt-in 订阅形态（仿 autoSign）：
- *   - 用户发 #开启自动米游币 后才纳入每日自动任务
- *   - 每日 cron 按「订阅群」分组，跑完汇总成一张图发到群里
- *   - 所有指令仅支持群内使用，私聊一律拒绝
- *
- * 指令（仅群内）：
- *   #开启自动米游币 / #自动米游币          开启每日自动做任务
- *   #关闭自动米游币                        关闭
- *   #米游币签到                            立即跑一次并回报
- *   #米游币余额                            只查余额，不做任务
- *   #自动米游币列表                        查看自己的订阅
- *
- * 注：查余额用「#米游币余额」而非「#米游币查询」，后者被 xiaoyao-cvs-plugin 占用。
+import { subscriptionRoute, deliveryGroup, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
+/** 米游币全量自动任务：主人 #开启全部米游币签到 / #关闭全部米游币签到。
+ * 每天默认02:00读取全部存活账号；移除旧个人自动订阅。
+ * #米游币签到 / #米游币任务、#米游币余额 / #米币余额 仍为个人手动操作。
+ * #自动米游币列表 / #自动米游币状态 查看本机器人全量计划。
  */
 
 import fs from 'fs'
@@ -29,7 +11,8 @@ import path from 'path'
 import moment from 'moment'
 import plugin from '../../../lib/plugins/plugin.js'
 import Runtime from '../../../lib/plugins/runtime.js'
-import { runCoinTask, queryCoin, listBbsAccounts, FORUMS } from '../utils/bbsCoinClient.js'
+import { runCoinTask, queryCoin, listBbsAccounts, listBbsOwners, FORUMS } from '../utils/bbsCoinClient.js'
+import { createUser } from '../utils/userBind.js'
 import { quoteEnabled } from '../utils/replyHelper.js'
 import { renderTpl } from '../utils/render.js'
 import {
@@ -44,11 +27,12 @@ import { guardModule } from '../utils/modules.js'
 const DATA_DIR = path.join(pluginDir, 'data')
 const CONFIG_FILE = path.join(DATA_DIR, 'bbs_coin.json')
 
-// 默认清晨随机分钟；错开 autoSign 的 00:23，避免同时段风控叠加
-const DEFAULT_CRON = '41 6 * * *'
+// 全部账号默认凌晨 2 点开始；与游戏签到共用队列，避免同时请求。
+const DEFAULT_CRON = '0 2 * * *'
 
 // 任务互斥：定时任务与 #米游币签到 共用一把锁，避免同一账号被并发签到（米游社按重复请求记风控）
-let _running = false
+const LOCK_KEY = Symbol.for('xhh-TL.auto-sign.running.v2')
+const running = globalThis[LOCK_KEY] || (globalThis[LOCK_KEY] = new Map())
 
 // 汇总图各版块行图标（复用帮助图标）
 const GAME_ICON = {
@@ -58,7 +42,7 @@ const GAME_ICON = {
 }
 
 // ============ 配置读写 ============
-// 结构：{ "<qq>": { group: "<gid>" } }
+// 结构：{ all: { "<bot>": { group, bot, user, account, revision } } }
 function ensureDir() {
   try {
     if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true })
@@ -68,21 +52,23 @@ function ensureDir() {
 function loadSubs() {
   try {
     if (fs.existsSync(CONFIG_FILE)) {
-      return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) || {}
+      const data = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) || {}
+      const state = { all: data.all || {} }
+      if (Object.keys(data).some(key => key !== 'all') && !saveSubs(state)) throw new Error('旧订阅清理失败')
+      return state
     }
-  } catch (err) {
-    logger?.error?.(`[xhh-TL][米游币] 读取配置失败: ${err.message}`)
-  }
-  return {}
+  } catch (error) { logger?.error?.('[xhh-TL][米游币] 读取配置失败：' + error.message) }
+  return { all: {} }
 }
 
 function saveSubs(subs) {
   try {
     ensureDir()
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(subs, null, 2))
-  } catch (err) {
-    logger?.error?.(`[xhh-TL][米游币] 保存配置失败: ${err.message}`)
-  }
+    const temporary = CONFIG_FILE + '.' + process.pid + '.tmp'
+    try { fs.writeFileSync(temporary, JSON.stringify(subs, null, 2)); fs.renameSync(temporary, CONFIG_FILE) }
+    finally { if (fs.existsSync(temporary)) fs.unlinkSync(temporary) }
+    return true
+  } catch (error) { logger?.error?.('[xhh-TL][米游币] 保存配置失败：' + error.message); return false }
 }
 
 /**
@@ -110,10 +96,8 @@ export class autoBbsCoin extends plugin {
       event: 'message',
       priority: -Infinity,
       rule: [
-        // 关闭 —— 必须先于开启匹配
-        { reg: '^\\s*#?(?:关闭自动米游币|自动米游币\\s*(?:关闭|关|取消|停止))\\s*$', fnc: 'off' },
-        // 开启
-        { reg: '^\\s*#?(?:开启自动米游币|自动米游币\\s*(?:开启|开|打开)?)\\s*$', fnc: 'on' },
+        { reg: '^\\s*#?关闭全部米游币签到\\s*$', fnc: 'off', permission: 'master' },
+        { reg: '^\\s*#?开启全部米游币签到\\s*$', fnc: 'on', permission: 'master' },
         // 立即执行
         { reg: '^\\s*#?米游币(?:签到|任务)\\s*$', fnc: 'runNow' },
         // 查余额（避开 xiaoyao 占用的 #米游币查询）
@@ -123,6 +107,7 @@ export class autoBbsCoin extends plugin {
       ],
     })
 
+    loadSubs() // 清理旧个人订阅，不自动开启全量任务。
     if (cfg.bbs_coin_enable !== false) {
       this.task = {
         name: 'xhh-TL-米游币社区任务',
@@ -152,66 +137,48 @@ export class autoBbsCoin extends plugin {
     return false
   }
 
-  // -------- 开启订阅 --------
+  _masterGroup(e) {
+    if (this._groupOnly(e)) return false
+    if (!e.isMaster) { e.reply('仅机器人主人可以管理全部米游币签到', quoteEnabled()); return false }
+    return true
+  }
+
   async on(e) {
-    if (this._groupOnly(e)) return true
-    if (this._disabled(e)) return true
-
-    // 校验必须有可用 stoken 账号，避免「订阅成功但 cron 永远跑不动」的静默失效
-    const accounts = await listBbsAccounts(e.user_id, e)
-    if (!accounts.length) {
-      e.reply(
-        '没有可用的米游社账号，请先【#扫码登录】~',
-        true,
-      )
-      return true
-    }
-
-    const subs = loadSubs()
-    if(!canChangeSubscription(subs[String(e.user_id)],e))return true
-    subs[String(e.user_id)] = subscriptionRoute(e)
-    saveSubs(subs)
-
-    const games = resolveGames()
-      .map((g) => FORUMS[g].name)
-      .join('/')
-    e.reply(
-      `✅ 已开启每日自动米游币（名下 ${accounts.length} 个米游社账号）\n版块：${games}\n发送 #米游币签到 可立即跑一次`,
-      true,
-    )
+    if (!this._masterGroup(e) || this._disabled(e)) return true
+    const subs = loadSubs(), route = subscriptionRoute(e)
+    subs.all[route.bot] = route
+    if (!saveSubs(subs)) { await e.reply('保存米游币签到设置失败，请稍后重试', quoteEnabled()); return true }
+    const cron = config().bbs_coin_cron || DEFAULT_CRON
+    await e.reply('已开启全部米游币签到' + (cron === DEFAULT_CRON ? '，每天凌晨 2 点开始' : '，按锅巴设置时间执行') + '\n自动读取 bot 保存的全部存活账号，汇总发到本群；缺少米游币登录凭据的账号会报失败。\n发送 #关闭全部米游币签到 停用。', quoteEnabled())
     return true
   }
 
-  // -------- 关闭订阅 --------
   async off(e) {
-    if (this._groupOnly(e)) return true
-    const subs = loadSubs()
-    const qq = String(e.user_id)
-    if (subs[qq]) {
-      if(!canChangeSubscription(subs[qq],e))return true
-      delete subs[qq]
-      saveSubs(subs)
-      e.reply('已关闭自动米游币', quoteEnabled())
-    } else {
-      e.reply('你还没有开启自动米游币', quoteEnabled())
-    }
+    if (!this._masterGroup(e)) return true
+    const subs = loadSubs(), bot = subscriptionRoute(e).bot
+    if (!subs.all[bot]) { await e.reply('当前机器人尚未开启全部米游币签到', quoteEnabled()); return true }
+    delete subs.all[bot]
+    if (!saveSubs(subs)) { await e.reply('保存米游币签到设置失败，请稍后重试', quoteEnabled()); return true }
+    await e.reply('已关闭全部米游币签到', quoteEnabled())
     return true
   }
 
-  // -------- 列表 --------
   async listSubs(e) {
     if (this._groupOnly(e)) return true
-    const subs = loadSubs()
-    const sub = subs[String(e.user_id)]
-    if (!sub || !ownsSubscription(sub,e)) {
-      e.reply('📋 你还没有开启自动米游币（发送 #开启自动米游币 试试）', quoteEnabled())
-      return true
-    }
-    e.reply(
-      `📋 自动米游币：已开启${sub.group ? `（群 ${sub.group} 回报）` : ''}\n版块：${resolveGames().map((g) => FORUMS[g].name).join('/')}`,
-      true,
-    )
+    const sub = loadSubs().all[String(e.self_id ?? e.bot?.uin ?? '')]
+    await e.reply(sub ? '全部米游币签到：已开启\n执行时间：' + (config().bbs_coin_cron || DEFAULT_CRON) + '\n汇总群：' + sub.group : '全部米游币签到：未开启\n请机器人主人发送 #开启全部米游币签到。', quoteEnabled())
     return true
+  }
+
+  async _withLock(fn, e = null) {
+    while (running.has(pluginDir)) {
+      if (e) { await e.reply('签到任务正在执行，请稍后重试', quoteEnabled()); return true }
+      await running.get(pluginDir)
+    }
+    if (!taskIsCurrent() || config().bbs_coin_enable === false) return false
+    let release
+    running.set(pluginDir, new Promise(resolve => { release = resolve }))
+    try { return await fn() } finally { running.delete(pluginDir); release() }
   }
 
   // -------- 查余额 --------
@@ -237,18 +204,8 @@ export class autoBbsCoin extends plugin {
 
   // -------- 立即执行 --------
   async runNow(e) {
-    if (this._groupOnly(e)) return true
-    if (this._disabled(e)) return true
-    if (_running) {
-      e.reply('米游币任务正在进行中，稍后再试', quoteEnabled())
-      return true
-    }
-    _running = true
-    try {
-      return await this._runNowInner(e)
-    } finally {
-      _running = false
-    }
+    if (this._groupOnly(e) || this._disabled(e)) return true
+    return this._withLock(() => this._runNowInner(e), e)
   }
 
   async _runNowInner(e) {
@@ -285,9 +242,10 @@ export class autoBbsCoin extends plugin {
   }
 
   /** 逐账号跑任务，账号间留间隔 */
-  async runAccounts(accounts, games, e = null) {
+  async runAccounts(accounts, games, e = null, current = () => true) {
     const results = []
     for (const acc of accounts) {
+      if (!taskIsCurrent() || !current() || config().bbs_coin_enable === false) break
       try {
         results.push(await runCoinTask(acc, { games, e }))
       } catch (err) {
@@ -300,110 +258,82 @@ export class autoBbsCoin extends plugin {
     return results
   }
 
-  // ============ 定时全量执行 ============
-  // 按订阅群分组：一次性把该群所有订阅者跑完，汇总成一张图发到群里
+  // ============ 全部账号自动任务 ============
   async runAll() {
-    const cfg = config()
-    if (cfg.bbs_coin_enable === false) return
-    // 互斥：手动 #米游币签到 与定时任务撞在一起时，两边会同时打同一个账号的签到接口，
-    // 米游社侧看到的就是「重复请求」→ 风控码，谁都签不上。
-    if (_running) {
-      logger?.mark?.('[xhh-TL][米游币] 已有任务在跑，跳过本次定时')
-      return
-    }
-    _running = true
-    try {
-      await this._runAllInner()
-    } finally {
-      _running = false
-    }
+    if (config().bbs_coin_enable === false) return
+    return this._withLock(async () => {
+      const cache = new Map()
+      for (const route of Object.values(loadSubs().all)) {
+        if (!taskIsCurrent()) break
+        try { await this.runGlobal(route, cache) }
+        catch (error) { logger?.error?.('[xhh-TL][米游币] 全量任务失败：' + error.message) }
+      }
+    })
   }
 
-  async _runAllInner() {
-    const subs = loadSubs()
-    const games = resolveGames()
-
-    // groupId -> [qq]
-    const plan = {}
-    for (const [qq, sub] of Object.entries(subs)) {
-      if (!sub?.group) continue
-      const gid = JSON.stringify([sub.bot || '', String(sub.group)])
-      ;(plan[gid] || (plan[gid] = [])).push({qq,route:sub})
-    }
-
-    // task 是 log:false（跑几分钟，不想刷屏 [开始处理]/[完成]），Yunzai 那两行会降级成 debug。
-    // 加上「全失败则不出图」，整条链路可以一行日志都不留，看着就像定时任务压根没触发。
-    // 这一头一尾两条 mark 是排查时唯一能证明「跑过」的锚点，别删。
-    const totalSubs = Object.values(plan).reduce((n, l) => n + l.length, 0)
-    logger?.mark?.(
-      `[xhh-TL][米游币] 定时任务开始：${Object.keys(plan).length} 个群 / ${totalSubs} 位订阅者`,
-    )
-
-    for (const gid of Object.keys(plan)) {
-      const startTs = Date.now()
-      const stillCurrent=()=>plan[gid].every(({qq,route})=>subscriptionMatches(loadSubs()[qq],route))
-      if(!taskIsCurrent()||!stillCurrent())continue
-      const agg = { stillCurrent,
-        participants: new Set(),
-        gained: 0,
-        totalCoin: 0,
-        failed: 0,
-        // 签到成功但米游社还没结账的账号数；全员如此时图上要换口径，别说成「一分没赚」
-        pending: 0,
-        // 收益是「账号当日已获得」的合计（含今日早就签满的号），图上报签到数必须
-        // 按账号口径拆开，否则「签到 4 / +250」看着就像算错了（单号 50，50×4≠250）
-        signedAcc: 0,
-        alreadyAcc: 0,
-        rows: {},
-      }
-      for (const g of games) {
-        agg.rows[g] = { signed: 0, err: 0 }
-      }
-
-      for (const {qq,route} of plan[gid]) {
-        try {
-          if(!taskIsCurrent()||!stillCurrent())break
-          const authE = this.makeFakeE(qq, route.group, route)
-          const accounts = await listBbsAccounts(route.account || qq, authE)
-          if (!accounts.length) {
-            logger?.mark?.(`[xhh-TL][米游币] QQ ${qq} 无可用米游社账号，跳过`)
-            continue
-          }
-          agg.participants.add(String(qq))
-          const results = await this.runAccounts(accounts, games, null)
-          for (const r of results) {
-            if (r.code === 'ok' || r.code === 'done') {
-              agg.gained += r.gained || 0
-              agg.totalCoin += r.after || 0
-              if (r.pending) agg.pending++
-              // done = 今日已签满，本次一条签到请求都没发；签到返回 -5003 的同理
-              if (r.code === 'done') agg.alreadyAcc++
-              else if ((r.rows || []).some((x) => x.signed && !x.already)) agg.signedAcc++
-              else if ((r.rows || []).some((x) => x.already)) agg.alreadyAcc++
-            } else {
-              agg.failed++
-              logger?.mark?.(`[xhh-TL][米游币] ${r.stuid} 失败(${r.code})：${r.msg || '未知'}`)
-            }
-            for (const row of r.rows || []) {
-              const bucket = agg.rows[row.game]
-              if (!bucket) continue
-              if (row.signed) bucket.signed++
-              if (row.err && row.err !== '已签过') bucket.err++
-            }
-          }
-        } catch (err) {
-          logger?.error?.(`[xhh-TL][米游币] ${qq} 定时任务失败: ${err.message}`)
-        }
-      }
-
+  async runGlobal(route, cache = new Map()) {
+    const current = () => taskIsCurrent() && config().bbs_coin_enable !== false && subscriptionMatches(loadSubs().all[route.bot], route)
+    const games = resolveGames(), start = Date.now(), accounts = new Map(), missing = new Map()
+    const agg = { stillCurrent: current, participants: new Set(), gained: 0, totalCoin: 0, failed: 0, pending: 0, signedAcc: 0, alreadyAcc: 0, missing: 0, readErrors: 0, rows: {} }
+    for (const game of games) agg.rows[game] = { signed: 0, err: 0 }
+    for (const qq of await listBbsOwners()) {
+      if (!current()) return
       try {
-        await this.reportGroup(gid, agg, games, this._fmtCost(Date.now() - startTs))
-      } catch (err) {
-        logger?.error?.(`[xhh-TL][米游币] 群 ${gid} 汇总回报失败: ${err.message}`)
-      }
+        const event = this.makeFakeE(qq, route.group, { ...route, user: qq, account: qq })
+        const user = await createUser(qq, event)
+        for (const [id, mys] of Object.entries(user.mysUsers || {})) {
+          if (mys?.type !== 'hoyolab' && (mys?.ck || mys?.stoken)) missing.set(String(id), qq)
+        }
+        for (const acc of await listBbsAccounts(qq, event)) {
+          const id = String(acc.stuid), prior = accounts.get(id)
+          if (!prior) accounts.set(id, { account: { ...acc, alts: [...(acc.alts || [])] }, event, qq })
+          else {
+            const cookies = new Set([prior.account.cookie, ...prior.account.alts.map(a => a.cookie)])
+            for (const candidate of [acc, ...(acc.alts || [])]) if (!cookies.has(candidate.cookie)) {
+              const { alts, ...credential } = candidate
+              prior.account.alts.push(credential); cookies.add(candidate.cookie)
+            }
+          }
+        }
+      } catch (error) { agg.readErrors++; logger?.warn?.('[xhh-TL][米游币] 账号读取失败：' + (error?.name || 'Error')) }
     }
+    for (const [id, qq] of missing) if (!accounts.has(id)) { agg.missing++; agg.failed++; agg.rows[games[0]].err++; agg.participants.add(String(qq)) }
+    for (const [id, item] of accounts) {
+      if (!current()) return
+      agg.participants.add(String(item.qq))
+      let result = cache.get(id)
+      if (!result) {
+        const results = await this.runAccounts([item.account], games, item.event, current)
+        if (!results.length) return
+        result = results[0]; cache.set(id, result)
+      }
+      this._tallyCoin(agg, result)
+    }
+    if (!current()) return
+    const gid = JSON.stringify([route.bot, String(route.group)])
+    const reported = await this.reportGroup(gid, agg, games, this._fmtCost(Date.now() - start))
+    if (!reported && current()) await deliveryGroup(route.group, route.bot).group.sendMsg('全部米游币签到完成：新签到 ' + agg.signedAcc + '，已完成 ' + agg.alreadyAcc + '，失败 ' + agg.failed + '；缺少登录凭据 ' + agg.missing + '，账号读取失败 ' + agg.readErrors + '。')
+  }
 
-    logger?.mark?.('[xhh-TL][米游币] 定时任务结束')
+  _tallyCoin(agg, r) {
+    if (r.code === 'ok' || r.code === 'done') {
+      agg.gained += r.gained || 0
+      agg.totalCoin += r.after || 0
+      if (r.pending) agg.pending++
+      // done = 今日已签满，本次一条签到请求都没发；签到返回 -5003 的同理
+      if (r.code === 'done') agg.alreadyAcc++
+      else if ((r.rows || []).some((x) => x.signed && !x.already)) agg.signedAcc++
+      else if ((r.rows || []).some((x) => x.already)) agg.alreadyAcc++
+    } else {
+      agg.failed++
+      logger?.mark?.(`[xhh-TL][米游币] ${r.stuid} 失败(${r.code})：${r.msg || '未知'}`)
+    }
+    for (const row of r.rows || []) {
+      const bucket = agg.rows[row.game]
+      if (!bucket) continue
+      if (row.signed) bucket.signed++
+      if (row.err && row.err !== '已签过') bucket.err++
+    }
   }
 
   /** 毫秒 → “X小时Y分Z秒” */
@@ -443,7 +373,7 @@ export class autoBbsCoin extends plugin {
     // 一件事都没做时给一句话说明，免得三行全 0 被当成故障
     let note = ''
     if (!agg.participants.size) {
-      note = '本群无可用米游社账号，请发送 #扫码登录 绑定'
+      note = 'bot 暂无可用米游社账号，请先扫码登录'
     } else if (!rows.length) {
       note = '无可渲染版块，请主人检查米游币版块配置'
     } else {
@@ -457,6 +387,9 @@ export class autoBbsCoin extends plugin {
         note = '米游社结账有延迟，本次收益稍后到账'
       }
     }
+
+    if (agg.missing) note += (note ? '；' : '') + agg.missing + ' 个账号缺少米游币登录凭据，请本人扫码登录'
+    if (agg.readErrors) note += (note ? '；' : '') + agg.readErrors + ' 项账号读取失败，请稍后重试'
 
     const headerIcons = [...agg.participants]
       .slice(0, 6)
@@ -480,6 +413,7 @@ export class autoBbsCoin extends plugin {
       if(!taskIsCurrent()||(agg.stillCurrent && !agg.stillCurrent()))return
       await group.sendMsg(segment.image(image))
       logger?.mark?.(`[xhh-TL][米游币] 已发送群 ${gid} 汇总图（今日 +${agg.gained} 币，${rows.length} 个版块${agg.pending ? `，${agg.pending} 个待入账` : ''}${note ? `，${note}` : ''}）`)
+      return true
     } catch (err) {
       logger?.error?.(`[xhh-TL][米游币] 群 ${gid} 汇总图发送失败: ${err.message}`)
     }
