@@ -9,6 +9,8 @@ export function shopGood(raw) {
   requireValue(raw && /^\d{1,32}$/.test(String(raw.goods_id)) && Number.isSafeInteger(Number(raw.price)) && Number(raw.price)>=0,'商品资料不完整，请稍后重试。','goods')
   return {id:String(raw.goods_id),name:String(raw.goods_name||'商品'),price:Number(raw.price),type:Number(raw.type),image:/^https:\/\//.test(raw.icon||'')?raw.icon:'',game:String(raw.game||''),gameBiz:String(raw.game_biz||''),stock:number(raw.total),unlimited:raw.unlimit===true,start:number(raw.start)*1000,end:number(raw.end)*1000,nextTime:number(raw.next_time)*1000,nextStock:number(raw.next_num),limit:number(raw.account_cycle_limit),exchanged:number(raw.account_exchange_num),roleLimit:number(raw.role_cycle_limit),roleExchanged:number(raw.role_exchange_num),status:String(raw.status||''),description:clean(raw.goods_detail||raw.goods_desc),rules:Array.isArray(raw.rules)?raw.rules:[]}
 }
+// Community rewards belong to the authenticated BBS account, not a game role.
+export const shopTarget = good => good.type===1?'address':good.type===2?(good.gameBiz==='bbs_cn'?'account':'role'):'unsupported'
 export function exchangeOutcome(result) {
   if (result?.retcode===0) return {status:'succeeded',message:'兑换成功，请在米游社兑换记录或游戏邮件中查收。'}
   const code=Number(result?.retcode), message=clean(result?.message).slice(0,160)
@@ -55,7 +57,7 @@ export class ShopClient {
   }
   async detail(account,id) { requireValue(/^\d{1,32}$/.test(id),'商品编号不正确。');return shopGood(await this.read('/mall/v1/web/goods/detail',{app_id:1,point_sn:'myb',goods_id:id},account)) }
   async roles(account,biz) {
-    requireValue(/^[a-z0-9_]{1,40}$/.test(biz),'此商品暂不支持角色选择。')
+    requireValue(biz!=='bbs_cn'&&/^[a-z0-9_]{1,40}$/.test(biz),'此商品暂不支持角色选择。')
     const d=await this.read('/binding/api/getUserGameRolesByCookie',{game_biz:biz},account)
     requireValue(Array.isArray(d.list),'角色列表读取失败。','api')
     return d.list.filter(r=>r.game_biz===biz&&/^\d+$/.test(String(r.game_uid))&&/^[a-z0-9_]+$/i.test(r.region)).map(r=>({uid:String(r.game_uid),region:r.region,gameBiz:biz,nickname:String(r.nickname||''),regionName:String(r.region_name||'')}))
@@ -67,7 +69,12 @@ export class ShopClient {
   async exchange(account,plan,device) {
     const body={app_id:1,point_sn:'myb',goods_id:plan.goodsId,exchange_num:1}
     if(plan.type===1){requireValue(/^\d+$/.test(plan.addressId||'')&&Number.isSafeInteger(Number(plan.addressId)),'收货地址无效。');body.address_id=Number(plan.addressId)}
-    if(plan.type===2){requireValue(plan.role?.gameBiz===plan.gameBiz,'兑换角色与商品不匹配。');Object.assign(body,{uid:plan.role.uid,region:plan.role.region,game_biz:plan.gameBiz})}
+    // Official community-shop uses the BBS account UID and business 'bbs'; detail reports 'bbs_cn'.
+    if(shopTarget(plan)==='account'){
+      requireValue(/^\d{1,24}$/.test(String(account.id))&&String(plan.accountId)===String(account.id),'兑换账号不一致，请重新打开商城。','binding')
+      Object.assign(body,{uid:String(account.id),game_biz:'bbs',address_id:0})
+    }
+    if(shopTarget(plan)==='role'){requireValue(plan.role?.gameBiz===plan.gameBiz,'兑换角色与商品不匹配。');Object.assign(body,{uid:plan.role.uid,region:plan.role.region,game_biz:plan.gameBiz})}
     let response, result
     try { response=await this.request(EXCHANGE,{method:'POST',headers:this.headers(account,device),body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(10000)});if(response.status===429)return {retcode:429,message:'请求频率受限'};result=await response.json() }
     catch { throw new ShopError('提交后未能确认结果，请先核对米游社兑换记录。','unknown',502) }

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { ShopError, requireValue, digest } from './coinShopStore.js'
-import { exchangeOutcome } from './coinShopClient.js'
+import { exchangeOutcome, shopTarget } from './coinShopClient.js'
 const ACTIVE=new Set(['queued','preparing','ready','submitting'])
 const safeAccount = a => ({id:a.id,label:a.label,uids:a.uids})
 const safePlan = p => ({id:p.id,accountId:p.accountId,goodsId:p.goodsId,name:p.name,image:p.image,price:p.price,type:p.type,role:p.role,addressLabel:p.addressLabel,at:p.at,status:p.status,message:p.message,attempts:p.attempts,createdAt:p.createdAt,finishedAt:p.finishedAt,cancelRequested:!!p.cancelRequested})
@@ -14,10 +14,12 @@ export class ShopService {
   async list(identity,id,game,page){return this.client.list(await this.account(identity,id),game,page)}
   async detail(identity,id,goodsId){
     const account=await this.account(identity,id), good=await this.client.detail(account,goodsId)
-    const [points,targets]=await Promise.all([this.client.points(account),good.type===1?this.client.addresses(account):good.type===2?this.client.roles(account,good.gameBiz):Promise.resolve([])])
-    return {good,points,roles:good.type===2?targets:[],addresses:good.type===1?targets:[],now:this.client.time()}
+    const targetType=shopTarget(good)
+    const [points,targets]=await Promise.all([this.client.points(account),targetType==='address'?this.client.addresses(account):targetType==='role'?this.client.roles(account,good.gameBiz):Promise.resolve([])])
+    return {good,points,targetType,roles:targetType==='role'?targets:[],addresses:targetType==='address'?targets:[],now:this.client.time()}
   }
   async validateTarget(account,good,input){
+    if(shopTarget(good)==='account'){requireValue(!input.role&&!input.addressId,'米游社商品使用当前账号领取，无需选择游戏角色或地址。');return {}}
     if(good.type===1){const address=(await this.client.addresses(account)).find(a=>a.id===String(input.addressId));requireValue(address,'请选择本账号在米游社保存的收货地址。');if(input.addressFingerprint)requireValue(address.fingerprint===input.addressFingerprint,'收货地址已修改，请重新确认并预约。');return {addressId:address.id,addressLabel:address.label,addressFingerprint:address.fingerprint}}
     requireValue(good.type===2,'此商品类型暂不支持，请在米游社官方商城兑换。')
     const role=(await this.client.roles(account,good.gameBiz)).find(r=>r.uid===String(input.role?.uid)&&r.region===input.role?.region)

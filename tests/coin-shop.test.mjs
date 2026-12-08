@@ -131,3 +131,49 @@ test('审计：同一收货地址ID内容被修改，预约不向新地址扣币
 test('审计：创建回复丢失后重试同一确认，即使已成功也只保留原记录',async t=>{const x=setup(t);const p=await x.service.create(identity,x.input);await x.service.run(p.id);const again=await x.service.create(identity,x.input);assert.equal(again.id,p.id);assert.equal(again.status,'succeeded');assert.equal(x.calls(),1);assert.equal(x.store.plans(identity.owner).length,1)})
 test('审计：同一确认并发重发合并为一条记录，参数变化则拒绝',async t=>{const x=setup(t);const [a,b]=await Promise.all([x.service.create(identity,x.input),x.service.create(identity,x.input)]);assert.equal(a.id,b.id);await assert.rejects(x.service.create(identity,{...x.input,price:1}));assert.equal(x.store.plans(identity.owner).length,1)})
 test('审计：旧实例卸载后迟到查询错误不能破坏新实例的预约',async t=>{const x=setup(t),p=await x.service.create(identity,x.input);let reject;const slow=new Promise((_,no)=>reject=no);x.client.detail=()=>slow;const running=x.service.run(p.id);await delay(1);x.service.stop();x.store.update(p.id,row=>{row.status='ready';row.message='新实例已准备'});reject(new ShopError('迟到请求超时','network'));await running;assert.equal(x.store.plan(p.id).status,'ready');assert.equal(x.store.plan(p.id).message,'新实例已准备')})
+
+
+test('社区头像框详情使用本人账号，不请求游戏角色或地址',async t=>{
+ const x=setup(t);x.goods.game='bbs';x.goods.gameBiz='bbs_cn'
+ x.client.roles=async()=>assert.fail('社区商品不应读取游戏角色');x.client.addresses=async()=>assert.fail('社区商品不应读取地址')
+ const detail=await x.service.detail(identity,account.id,x.goods.id)
+ assert.equal(detail.targetType,'account');assert.deepEqual(detail.roles,[]);assert.deepEqual(detail.addresses,[]);assert.equal(detail.points,10000)
+})
+test('社区商品创建、预检、执行均无需游戏角色，仍校验账号与价格',async t=>{
+ const x=setup(t);x.goods.game='bbs';x.goods.gameBiz='bbs_cn';x.client.roles=async()=>assert.fail('不应查询bbs_cn角色')
+ const input={...x.input};delete input.role
+ await assert.rejects(x.service.create(identity,{...input,price:1}),/价格/)
+ await assert.rejects(x.service.create(identity,{...input,accountId:'9999'}),/绑定/)
+ const created=await x.service.create(identity,input),p=x.store.plan(created.id);assert.equal(p.gameBiz,'bbs_cn');assert.equal(p.role,undefined);assert.equal(p.addressId,undefined)
+ await x.service.preflight(p);await x.service.run(p.id);assert.equal(x.calls(),1);assert.equal(x.store.plan(p.id).status,'succeeded')
+})
+test('社区商品不能注入角色或地址，游戏角色要求不会被绕过',async t=>{
+ const x=setup(t);x.goods.game='bbs';x.goods.gameBiz='bbs_cn'
+ await assert.rejects(x.service.create(identity,x.input),/无需选择/)
+ await assert.rejects(x.service.create(identity,{...x.input,role:undefined,addressId:'88'}),/无需选择/)
+ x.goods.game='hk4e';x.goods.gameBiz='hk4e_cn'
+ await assert.rejects(x.service.create(identity,{...x.input,role:undefined}),/请选择/)
+ assert.equal(x.store.plans(identity.owner).length,0)
+})
+test('社区商品兑换与官方商城一致：账号UID、bbs业务、地址0且无游戏区服',async()=>{
+ let sent;const client=new ShopClient({request:async(url,options)=>{sent={url,body:JSON.parse(options.body)};return {ok:true,status:200,json:async()=>({retcode:0})}}})
+ await client.exchange(account,{accountId:account.id,goodsId:'2026110412132',type:2,gameBiz:'bbs_cn'},{id:'device',fp:'fingerprint'})
+ assert.deepEqual(sent.body,{app_id:1,point_sn:'myb',goods_id:'2026110412132',exchange_num:1,uid:account.id,game_biz:'bbs',address_id:0})
+ await assert.rejects(client.roles(account,'bbs_cn'),/暂不支持角色/)
+})
+test('预约后商品从社区奖励变为游戏奖励，提交前停止',async t=>{
+ const x=setup(t);x.goods.game='bbs';x.goods.gameBiz='bbs_cn'
+ const p=await x.service.create(identity,{...x.input,role:undefined,mode:'next'})
+ x.goods.gameBiz='hk4e_cn';x.setNow(p.at);await x.service.run(p.id)
+ assert.equal(x.calls(),0);assert.equal(x.store.plan(p.id).status,'failed')
+})
+
+test('社区兑换UID只能取当前验证账号，忽略外部UID且不接受跨账号计划',async()=>{
+ const sent=[],client=new ShopClient({request:async(url,options)=>{sent.push(JSON.parse(options.body));return {ok:true,status:200,json:async()=>({retcode:0})}}})
+ const plan={accountId:account.id,goodsId:'2026110412132',type:2,gameBiz:'bbs_cn',uid:'9999',region:'cn_gf01'}
+ await client.exchange(account,plan,{id:'device',fp:'fingerprint'})
+ assert.equal(sent[0].uid,account.id);assert.notEqual(sent[0].uid,account.uids[0].uid);assert.equal(sent[0].region,undefined)
+ await assert.rejects(client.exchange(account,{...plan,accountId:'9999'},{id:'device',fp:'fingerprint'}),/账号不一致/)
+ await assert.rejects(client.exchange({...account,id:undefined},{...plan,accountId:undefined},{id:'device',fp:'fingerprint'}),/账号不一致/)
+ assert.equal(sent.length,1)
+})
