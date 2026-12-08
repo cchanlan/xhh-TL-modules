@@ -1,0 +1,34 @@
+{
+  "id": "coin_shop",
+  "label": "米游币商城",
+  "description": "私聊打开个人商城，浏览商品、兑换与预约到点尝试。",
+  "coreApi": 2,
+  "dependencies": [
+    "shared_account"
+  ],
+  "entries": [
+    {
+      "path": "apps/coinShop.js",
+      "export": "coinShop"
+    }
+  ],
+  "internal": false,
+  "requiresMiao": false,
+  "sourceFiles": [
+    "apps/coinShop.js",
+    "resources/coin_shop/app.js",
+    "resources/coin_shop/index.html",
+    "resources/coin_shop/mys-logo.webp",
+    "resources/coin_shop/mys-mascot.png",
+    "resources/coin_shop/style.css",
+    "utils/coinShopAccounts.js",
+    "utils/coinShopBinding.js",
+    "utils/coinShopClient.js",
+    "utils/coinShopRuntime.js",
+    "utils/coinShopService.js",
+    "utils/coinShopStore.js",
+    "utils/coinShopWeb.js"
+  ],
+  "minCoreVersion": "2.1.5",
+  "minNodeVersion": "18.17.0"
+}
