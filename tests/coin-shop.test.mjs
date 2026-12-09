@@ -220,3 +220,39 @@ test('预约等待开放期间取消、解绑、结果未知均不能再次提�
   assert.equal(x.store.plan(p.id).attempts,action==='unknown'?1:0)
  }
 })
+
+
+test('预约开抢前1秒检查商品，整点才允许提交',async t=>{
+ const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
+ x.setNow(p.at-15000);await x.service.run(p.id)
+ const reads=[],original=x.client.detail;x.client.detail=async(...args)=>{reads.push(x.now());return original(...args)}
+ assert.equal(x.service.nextCheck(x.store.plan(p.id)),p.at-1000)
+ x.setNow(p.at-1001);await x.service.run(p.id);assert.equal(reads.length,0)
+ x.setNow(p.at-1000);await x.service.run(p.id)
+ assert.deepEqual(reads,[p.at-1000]);assert.equal(x.calls(),0);assert.equal(x.service.nextCheck(x.store.plan(p.id)),p.at)
+ x.setNow(p.at);await x.service.run(p.id);assert.equal(x.calls(),1);assert.equal(x.store.plan(p.id).submittedAt,p.at)
+})
+test('开抢前1秒非online仍等待整点，临界检测期间取消不提交',async t=>{
+ for(const cancel of [false,true]){
+  const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
+  x.setNow(p.at-15000);await x.service.run(p.id);x.goods.status='offline';x.setNow(p.at-1000);await x.service.run(p.id)
+  assert.equal(x.store.plan(p.id).status,'ready');assert.equal(x.service.nextCheck(x.store.plan(p.id)),p.at);assert.equal(x.calls(),0)
+  if(cancel)x.service.cancel(identity,p.id)
+  x.goods.status='online';x.setNow(p.at);await x.service.run(p.id);assert.equal(x.calls(),cancel?0:1)
+ }
+})
+test('真实计时器独立于每秒轮询，在前1秒检测并整点触发模拟兑换',async t=>{
+ const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'}),at=Date.now()+1400
+ x.store.update(p.id,row=>{row.at=at});x.service.clock=Date.now;x.client.time=Date.now
+ x.goods.start=at-60000;x.goods.end=at+60000;x.goods.nextTime=at
+ const reads=[],posts=[],original=x.client.detail
+ x.client.detail=async(...args)=>{reads.push(Date.now());return original(...args)}
+ x.client.exchange=async()=>{posts.push(Date.now());return {retcode:0}}
+ x.service.tick=ShopService.prototype.tick.bind(x.service);t.after(()=>x.service.stop())
+ await x.service.tick()
+ await until(()=>x.store.plan(p.id).status==='succeeded',3500)
+ const detection=reads.find(time=>time>=at-1000)
+ assert.ok(detection>=at-1000&&detection<at-650,JSON.stringify({at,reads,posts}))
+ assert.equal(posts.length,1);assert.ok(posts[0]>=at&&posts[0]<at+350,JSON.stringify({at,reads,posts}))
+ x.service.stop();assert.equal(x.service.deadlineTimer,null)
+})

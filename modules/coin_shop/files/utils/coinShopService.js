@@ -6,7 +6,7 @@ const safeAccount = a => ({id:a.id,label:a.label,uids:a.uids})
 const safePlan = p => ({id:p.id,accountId:p.accountId,goodsId:p.goodsId,name:p.name,image:p.image,price:p.price,type:p.type,role:p.role,addressLabel:p.addressLabel,at:p.at,status:p.status,message:p.message,attempts:p.attempts,createdAt:p.createdAt,finishedAt:p.finishedAt,cancelRequested:!!p.cancelRequested})
 export class ShopService {
   constructor({store,accounts,client,enabled=()=>true,settings=()=>({}),notify=async()=>{},clock=Date.now}) {
-    Object.assign(this,{store,accounts,client,enabled,settings,notify,clock});this.running=new Map();this.waiters=new Map();this.prepared=new Map();this.notifying=new Set();this.jobs=new Set();this.stopped=false;this.timer=null
+    Object.assign(this,{store,accounts,client,enabled,settings,notify,clock});this.running=new Map();this.waiters=new Map();this.prepared=new Map();this.notifying=new Set();this.jobs=new Set();this.stopped=false;this.timer=null;this.deadlineTimer=null
   }
   assertEnabled(){requireValue(!this.stopped && this.enabled(),'商城暂未开放，请稍后再试。','disabled')}
   async overview(identity){this.assertEnabled();const accounts=await this.accounts.list(identity.owner);identity.assertCurrent?.();return {accounts:accounts.map(safeAccount),plans:this.store.plans(identity.owner).map(safePlan),now:this.client.time()}}
@@ -74,26 +74,36 @@ export class ShopService {
   wake(id){const wait=this.waiters.get(id);if(wait){clearTimeout(wait.timer);this.waiters.delete(id);wait.resolve()}}
   sleep(id,ms){return new Promise(resolve=>{const timer=setTimeout(()=>{this.waiters.delete(id);resolve()},Math.max(0,ms));timer.unref?.();this.waiters.set(id,{timer,resolve})})}
   start(){if(this.timer)return;this.store.recover();this.stopped=false;this.timer=setInterval(()=>void this.tick(),1000);this.timer.unref?.();void this.tick()}
-  stop(){this.stopped=true;if(this.timer)clearInterval(this.timer);this.timer=null;for(const id of this.waiters.keys())this.wake(id);this.prepared.clear()}
+  stop(){this.stopped=true;if(this.timer)clearInterval(this.timer);this.timer=null;if(this.deadlineTimer)clearTimeout(this.deadlineTimer);this.deadlineTimer=null;for(const id of this.waiters.keys())this.wake(id);this.prepared.clear()}
   async drain(){
     this.stop();let timer
     try{await Promise.race([Promise.allSettled([...this.jobs]),new Promise(resolve=>{timer=setTimeout(resolve,15000);timer.unref?.()})])}finally{clearTimeout(timer)}
+  }
+  nextCheck(plan){return plan.status==='ready'&&this.prepared.has(plan.id)?(this.prepared.get(plan.id).nextCheckAt??plan.at):plan.at-15000}
+  armDeadline(plans){
+    if(this.deadlineTimer)clearTimeout(this.deadlineTimer);this.deadlineTimer=null
+    if(this.stopped||!this.enabled()||this.running.size>=3)return
+    const pending=plans.filter(p=>['queued','preparing','ready'].includes(p.status)&&!p.cancelRequested&&!this.running.has(p.accountId))
+    if(!pending.length)return
+    const due=Math.min(...pending.map(p=>this.nextCheck(p)))
+    this.deadlineTimer=setTimeout(()=>{this.deadlineTimer=null;void this.tick()},Math.max(1,Math.min(2147483647,due-this.client.time())))
+    this.deadlineTimer.unref?.()
   }
   async tick(){
     if(this.stopped||!this.enabled())return
     let plans
     try{plans=Object.values(this.store.load().plans)}catch{return}
     const now=this.client.time()
-    const ready=p=>p.status==='ready'&&this.prepared.has(p.id)
-    const eligible=plans.filter(p=>['queued','preparing','ready'].includes(p.status)&&!p.cancelRequested&&(!ready(p)?p.at<=now+15000:p.at<=now))
+    const eligible=plans.filter(p=>['queued','preparing','ready'].includes(p.status)&&!p.cancelRequested&&this.nextCheck(p)<=now)
     eligible.sort((a,b)=>Number(b.at<=now)-Number(a.at<=now)||a.at-b.at)
     for(const p of eligible){
       if(this.running.size>=3)break
       if(this.running.has(p.accountId))continue
       this.running.set(p.accountId,p.id)
-      const job=this.run(p.id).catch(()=>globalThis.logger?.error?.('[小火花][商城] 预约执行记录异常，请检查数据文件。')).finally(()=>{this.running.delete(p.accountId);this.jobs.delete(job)})
+      const job=this.run(p.id).catch(()=>globalThis.logger?.error?.('[小火花][商城] 预约执行记录异常，请检查数据文件。')).finally(()=>{this.running.delete(p.accountId);this.jobs.delete(job);if(!this.stopped)void this.tick()})
       this.jobs.add(job)
     }
+    this.armDeadline(plans)
     for(const p of plans.filter(p=>!ACTIVE.has(p.status)&&p.notification==='pending'))void this.sendResult(p.id).catch(()=>globalThis.logger?.error?.('[小火花][商城] 通知记录写入失败。'))
   }
   async finish(id,status,message){
@@ -141,13 +151,23 @@ export class ShopService {
           this.store.update(id,p=>{p.at=good.nextTime;p.status='queued';p.message='官方已调整开放时间，预约已同步至下一批。';delete p.preparedAt});this.prepared.delete(id);return
         }
         // Only keep device data in the short-lived preflight cache, never a cookie.
-        prepared={device:prepared.device,checkedAt:prepared.checkedAt}
+        prepared={device:prepared.device,checkedAt:prepared.checkedAt,nextCheckAt:plan.mode==='next'?plan.at-1000:plan.at}
         this.prepared.set(id,prepared)
         this.store.update(id,p=>{p.status='ready';p.preparedAt=this.clock();p.message='检查完成，等待开放。'})
       }
       plan=this.current(id);if(!plan)return
-      // Release the worker slot until the next scheduler tick at the actual opening.
-      if(this.client.time()<plan.at)return
+      // Check one second before opening and wake again at the opening boundary.
+      // Release the worker while waiting; never exchange before plan.at.
+      if(this.client.time()<plan.at){
+        if(plan.mode==='next'&&this.client.time()>=plan.at-1000){
+          prepared.nextCheckAt=plan.at
+          const account=await this.accounts.get(plan.owner,plan.accountId);this.bound(account,plan)
+          const good=await this.client.detail(account,plan.goodsId)
+          this.sameGood(good,plan);await this.validateTarget(account,good,plan)
+          if(!this.current(id))return
+        }
+        if(this.client.time()<plan.at)return
+      }
       const limit=Math.max(1,Math.min(8,Number(this.settings().coin_shop_attempts)||5)),gap=Math.max(500,Math.min(5000,Number(this.settings().coin_shop_retry_ms)||1000))
       if(plan.attempts>=limit){await this.finish(id,'failed','本次预约已达到尝试次数上限。');return}
       for(let attempt=Number(plan.attempts)||0;attempt<limit;attempt++){
@@ -179,7 +199,9 @@ export class ShopService {
       // Before the first POST, a scheduled item's availability can lag the opening.
       // Keep the original deadline; never revive completed plans or repeat an uncertain POST.
       if(!submitted&&error.code==='availability'&&p?.mode==='next'&&!p.attempts&&this.current(id)&&this.client.time()<=p.at+20000){
-        this.store.update(id,row=>{row.status=this.prepared.has(id)?'ready':'queued';row.message='等待官方开放兑换，正在重新确认商品状态。'})
+        const prepared=this.prepared.get(id)
+        if(prepared)prepared.nextCheckAt=this.client.time()<p.at?p.at:Math.min(p.at+20001,this.client.time()+1000)
+        this.store.update(id,row=>{row.status=prepared?'ready':'queued';row.message='等待官方开放兑换，正在重新确认商品状态。'})
         return
       }
       if(p&&ACTIVE.has(p.status))await this.finish(id,submitted||error.code==='unknown'?'unknown':error.code==='verification'?'verification':error.code==='limited'?'limited':'failed',error instanceof ShopError?error.message:'兑换暂时无法完成，请稍后重试。')
