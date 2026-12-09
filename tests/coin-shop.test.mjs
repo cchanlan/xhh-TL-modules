@@ -38,7 +38,7 @@ test('成功只提交一次并持久记录结果与通知状态',async t=>{const
 test('提交超时进入待确认，禁止自动重试及重复预约',async t=>{const x=setup(t),p=await x.service.create(identity,x.input);let calls=0;x.client.exchange=async()=>{calls++;throw new ShopError('未知结果','unknown')};await x.service.run(p.id);assert.equal(calls,1);assert.equal(x.store.plan(p.id).status,'unknown');await assert.rejects(x.service.create(identity,{...x.input,requestId:crypto.randomUUID()}));assert.throws(()=>x.service.acknowledge({owner:'other'},p.id));x.service.acknowledge(identity,p.id);assert.equal(x.store.plan(p.id).status,'acknowledged')})
 test('提交中的取消不伪造未兑换，真实成功仍保留',async t=>{const x=setup(t),p=await x.service.create(identity,x.input);x.client.exchange=async()=>{x.service.cancel(identity,p.id);return {retcode:0}};await x.service.run(p.id);assert.equal(x.store.plan(p.id).status,'succeeded');assert.equal(x.store.plan(p.id).attempts,1)})
 test('风控和限流停止，不调用识别或重发',async t=>{for(const code of[1028,1034,429]){const x=setup(t),p=await x.service.create(identity,x.input);let n=0;x.client.exchange=async()=>{n++;return {retcode:code}};await x.service.run(p.id);assert.equal(n,1);assert.ok(['verification','limited'].includes(x.store.plan(p.id).status))}})
-test('明确未开放允许有界重试，不超过次数',async t=>{const x=setup(t),p=await x.service.create(identity,x.input);let n=0;x.client.exchange=async()=>{n++;return {retcode:123,message:'尚未开始'}};x.service.sleep=async()=>{};await x.service.run(p.id);assert.equal(n,5);assert.equal(x.store.plan(p.id).status,'failed')})
+test('明确未开放允许有界重试，不超过次数',async t=>{const x=setup(t),p=await x.service.create(identity,x.input);let n=0;x.client.exchange=async()=>{n++;return {retcode:123,message:'尚未开始'}};x.service.sleep=async()=>{};await x.service.run(p.id);assert.equal(n,10);assert.equal(x.store.plan(p.id).status,'failed')})
 test('重启后的提交中记录转待确认，准备中恢复排队',async t=>{const x=setup(t),p=await x.service.create(identity,x.input);x.store.update(p.id,v=>v.status='submitting');x.store.recover();assert.equal(x.store.plan(p.id).status,'unknown');x.store.update(p.id,v=>v.status='preparing');x.store.recover();assert.equal(x.store.plan(p.id).status,'queued')})
 test('错过开放超过30秒不补抢',async t=>{const x=setup(t),p=await x.service.create(identity,x.input);x.setNow(x.now()+31000);await x.service.run(p.id);assert.equal(x.calls(),0);assert.equal(x.store.plan(p.id).status,'missed')})
 test('官方调整下一批开放时间会同步，尚不发兑换请求',async t=>{const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'});x.setNow(p.at-10000);x.goods.nextTime=p.at+3600000;await x.service.run(p.id);assert.equal(x.calls(),0);assert.equal(x.store.plan(p.id).at,x.goods.nextTime);assert.equal(x.store.plan(p.id).status,'queued')})
@@ -97,7 +97,7 @@ test('审计：功能关闭期间零提交，重新启用恢复未来预约',asy
 test('审计：热卸载等待在途响应且不再次提交，结果仍持久保存',async t=>{const x=setup(t),p=await x.service.create(identity,x.input);let release;const response=new Promise(r=>release=r);x.client.exchange=()=>response;x.service.tick=ShopService.prototype.tick.bind(x.service);await x.service.tick();await until(()=>x.store.plan(p.id).status==='submitting');const draining=x.service.drain();release({retcode:0});await draining;assert.equal(x.store.plan(p.id).status,'succeeded');assert.equal(x.service.running.size,0);assert.equal(x.service.stopped,true)})
 test('审计：实际重建服务后，持久预约由新调度器执行',async t=>{const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'});x.setNow(p.at-10000);await x.service.run(p.id);assert.equal(x.store.plan(p.id).status,'ready');x.service.stop();const next=new ShopService({store:new ShopStore(x.store.file,()=>x.now()),accounts:x.accounts,client:x.client,clock:()=>x.now()});next.start();t.after(()=>next.stop());x.setNow(p.at);await next.tick();await until(()=>next.store.plan(p.id).status==='succeeded');assert.equal(x.calls(),1)})
 test('审计：重复cookie_token存在歧义或注入换行时拒绝',()=>{for(const ck of['ltuid=1; cookie_token=a; cookie_token=b','ltuid=1; cookie_token=a\r\nx:y','ltuid=1; cookie_token='])assert.deepEqual(selectShopAccounts({mysUsers:{'1':{ck,uids:{gs:['100']}}}}),[])})
-test('审计：提交预算按已持久化次数计算，重启不能重置',async t=>{const x=setup(t),p=await x.service.create(identity,x.input);x.store.update(p.id,row=>{row.attempts=5});await x.service.run(p.id);assert.equal(x.calls(),0);assert.equal(x.store.plan(p.id).status,'failed')})
+test('审计：提交预算按已持久化次数计算，重启不能重置',async t=>{const x=setup(t),p=await x.service.create(identity,x.input);x.store.update(p.id,row=>{row.attempts=10});await x.service.run(p.id);assert.equal(x.calls(),0);assert.equal(x.store.plan(p.id).status,'failed')})
 test('审计：角色参数和所有者来自会话与服务器，伪造其他QQ无效',async t=>{const x=setup(t);const p=await x.service.create(identity,{...x.input,owner:'someone-else',bot:'other-bot',user:'other-user'});const raw=x.store.plan(p.id);assert.equal(raw.owner,identity.owner);assert.equal(raw.bot,identity.bot);assert.equal(raw.user,identity.user)})
 test('审计：两用户互不读取余额详情及互不取消预约',async t=>{const x=setup(t),p=await x.service.create(identity,x.input),other={owner:'other',user:'other',bot:'other'};await assert.rejects(x.service.detail(other,account.id,'12345'));assert.throws(()=>x.service.cancel(other,p.id));assert.equal(x.store.plans(other.owner).length,0);assert.equal(x.store.plan(p.id).status,'queued')})
 
@@ -179,24 +179,18 @@ test('社区兑换UID只能取当前验证账号，忽略外部UID且不接受�
 })
 
 
-test('预约开抢前短暂非online不能提前判下架，开放后只提交一次',async t=>{
- for(const status of ['offline','', 'pending']){
+test('预约预检非online仍在整点直接调用兑换接口，由官方确认结果',async t=>{
+ for(const status of ['offline','','pending']){
   const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
-  x.setNow(p.at-15000);x.goods.status=status
-  await x.service.run(p.id)
-  assert.equal(x.store.plan(p.id).status,'ready');assert.equal(x.calls(),0)
-  x.setNow(p.at);await x.service.run(p.id)
-  assert.equal(x.store.plan(p.id).status,'ready');assert.equal(x.store.plan(p.id).attempts,0);assert.equal(x.calls(),0)
-  x.goods.status='online';x.setNow(p.at+1000);await x.service.run(p.id)
-  assert.equal(x.store.plan(p.id).status,'succeeded');assert.equal(x.calls(),1)
+  x.setNow(p.at-15000);x.goods.status=status;await x.service.run(p.id)
+  assert.equal(x.calls(),0);x.setNow(p.at);await x.service.run(p.id)
+  assert.equal(x.calls(),1);assert.equal(x.store.plan(p.id).status,'succeeded')
  }
 })
-test('预约商品始终未开放在原窗口结束后停止，零兑换提交',async t=>{
+test('预约已准备但超过20秒窗口不能再提交',async t=>{
  const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
- x.goods.status='offline';x.setNow(p.at-15000);await x.service.run(p.id)
- for(const offset of [0,1000,19000,20000]){x.setNow(p.at+offset);await x.service.run(p.id);assert.equal(x.store.plan(p.id).status,'ready')}
- x.setNow(p.at+20001);await x.service.run(p.id)
- assert.equal(x.store.plan(p.id).status,'failed');assert.match(x.store.plan(p.id).message,/窗口已结束/);assert.equal(x.calls(),0)
+ x.setNow(p.at-15000);await x.service.run(p.id);x.setNow(p.at+20001);await x.service.run(p.id)
+ assert.equal(x.calls(),0);assert.equal(x.store.plan(p.id).status,'failed')
 })
 test('等待开放不放宽价格、限购、有效期校验或立即兑换',async t=>{
  for(const [key,value]of [['price',1900],['exchanged',1],['end',1]]){
@@ -211,7 +205,6 @@ test('预约等待开放期间取消、解绑、结果未知均不能再次提�
  for(const action of ['cancel','unbind','unknown']){
   const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
   x.setNow(p.at-15000);x.goods.status='offline';await x.service.run(p.id)
-  x.setNow(p.at);await x.service.run(p.id)
   if(action==='cancel')await x.service.cancel(identity,p.id)
   if(action==='unbind')x.setLive(null)
   if(action==='unknown')x.client.exchange=async()=>{throw new ShopError('提交结果未知','unknown')}
@@ -229,7 +222,7 @@ test('预约开抢前1秒检查商品，整点才允许提交',async t=>{
  assert.equal(x.service.nextCheck(x.store.plan(p.id)),p.at-1000)
  x.setNow(p.at-1001);await x.service.run(p.id);assert.equal(reads.length,0)
  x.setNow(p.at-1000);await x.service.run(p.id)
- assert.deepEqual(reads,[p.at-1000]);assert.equal(x.calls(),0);assert.equal(x.service.nextCheck(x.store.plan(p.id)),p.at)
+ await Promise.allSettled([...x.service.jobs]);assert.deepEqual(reads,[p.at-1000]);assert.equal(x.calls(),0);assert.equal(x.service.nextCheck(x.store.plan(p.id)),p.at)
  x.setNow(p.at);await x.service.run(p.id);assert.equal(x.calls(),1);assert.equal(x.store.plan(p.id).submittedAt,p.at)
 })
 test('开抢前1秒非online仍等待整点，临界检测期间取消不提交',async t=>{
@@ -255,4 +248,46 @@ test('真实计时器独立于每秒轮询，在前1秒检测并整点触发模�
  assert.ok(detection>=at-1000&&detection<at-650,JSON.stringify({at,reads,posts}))
  assert.equal(posts.length,1);assert.ok(posts[0]>=at&&posts[0]<at+350,JSON.stringify({at,reads,posts}))
  x.service.stop();assert.equal(x.service.deadlineTimer,null)
+})
+
+
+test('整点首发和10次快速尝试之间没有商品角色余额查询或固定等待',async t=>{
+ const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
+ x.setNow(p.at-15000);await x.service.run(p.id)
+ let calls=0,waits=0;x.service.sleep=async()=>{waits++}
+ for(const key of ['detail','roles','points'])x.client[key]=async()=>{throw Error('整点禁止查询 '+key)}
+ x.client.exchange=async()=>{calls++;return {retcode:-1,message:'尚未开放'}}
+ x.setNow(p.at);await x.service.run(p.id)
+ assert.equal(calls,10);assert.equal(waits,0);assert.equal(x.store.plan(p.id).attempts,10);assert.equal(x.store.plan(p.id).status,'failed')
+})
+test('快速尝试成功即停，限流、验证码和结果未知均不补发',async t=>{
+ for(const kind of ['success','limited','verification','unknown']){
+  const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
+  x.setNow(p.at-15000);await x.service.run(p.id);let calls=0
+  x.client.exchange=async()=>{calls++;if(calls===1)return {retcode:-1,message:'尚未开放'};if(kind==='unknown')throw new ShopError('未知','unknown');return kind==='success'?{retcode:0}:kind==='limited'?{retcode:429}:{retcode:1034}}
+  x.setNow(p.at);await x.service.run(p.id);await x.service.run(p.id)
+  assert.equal(calls,2);assert.equal(x.store.plan(p.id).status,kind==='success'?'succeeded':kind)
+ }
+})
+test('59秒查询迟到不挡整点首发，其失败不能覆盖已成功结果',async t=>{
+ const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
+ x.setNow(p.at-15000);await x.service.run(p.id)
+ let reject;x.client.detail=()=>new Promise((_,no)=>{reject=no})
+ x.setNow(p.at-1000);await x.service.run(p.id);await delay(1)
+ assert.equal(x.calls(),0);x.setNow(p.at);await x.service.run(p.id)
+ assert.equal(x.calls(),1);assert.equal(x.store.plan(p.id).status,'succeeded')
+ reject(new ShopError('迟到错误'));await Promise.allSettled([...x.service.jobs])
+ assert.equal(x.store.plan(p.id).status,'succeeded')
+})
+test('59秒价格或目标变化在整点前确认后停止，取消及解绑仍阻断提交',async t=>{
+ for(const kind of ['price','role','cancel','unbind']){
+  const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
+  x.setNow(p.at-15000);await x.service.run(p.id)
+  if(kind==='price')x.goods.price++
+  if(kind==='role')x.client.roles=async()=>[]
+  x.setNow(p.at-1000);await x.service.run(p.id);await Promise.allSettled([...x.service.jobs])
+  if(kind==='cancel')x.service.cancel(identity,p.id)
+  if(kind==='unbind')x.setLive(null)
+  x.setNow(p.at);await x.service.run(p.id);assert.equal(x.calls(),0)
+ }
 })

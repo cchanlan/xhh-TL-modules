@@ -123,7 +123,7 @@ export class ShopService {
   }
   bound(account,plan){requireValue(account.fingerprint===plan.fingerprint,'绑定账号或角色发生变化，请重新预约。','binding')}
   window(plan){requireValue(this.client.time()>=plan.at,'本批次尚未开放。','early');requireValue(this.client.time()<=plan.at+20000,'本批次兑换窗口已结束，请刷新商品后重新预约。','deadline')}
-  sameGood(good,plan){this.checkGood(good);requireValue(good.price===plan.price&&good.type===plan.type&&good.gameBiz===plan.gameBiz,'商品价格、类型或所属游戏已变化，请重新预约。')}
+  sameGood(good,plan,options){this.checkGood(good,options);requireValue(good.price===plan.price&&good.type===plan.type&&good.gameBiz===plan.gameBiz,'商品价格、类型或所属游戏已变化，请重新预约。')}
   async preflight(plan){
     const account=await this.accounts.get(plan.owner,plan.accountId)
     requireValue(account.fingerprint===plan.fingerprint,'绑定账号或角色已变化，请重新预约。','binding')
@@ -134,6 +134,24 @@ export class ShopService {
     requireValue(await this.client.points(account)>=plan.price,'米游币余额不足，本次预约已停止。')
     const device=await this.accounts.device(plan.owner,account)
     return {account,good,device}
+  }
+  refreshBeforeOpening(plan,prepared){
+    // The last-second refresh must not hold the account worker past opening.
+    const job=(async()=>{
+      try{
+        const account=await this.accounts.get(plan.owner,plan.accountId);this.bound(account,plan)
+        const good=await this.client.detail(account,plan.goodsId)
+        this.sameGood(good,plan,{waitForOpening:true});await this.validateTarget(account,good,plan)
+        if(this.current(plan.id)&&this.prepared.get(plan.id)===prepared)prepared.good=good
+      }catch(error){
+        if(this.stopped||this.prepared.get(plan.id)!==prepared)return
+        const current=this.current(plan.id)
+        // Once a POST is in flight its response owns the result; never overwrite it.
+        if(current&&!current.attempts&&error instanceof ShopError&&!['network','availability'].includes(error.code))
+          await this.finish(plan.id,error.code==='verification'?'verification':error.code==='limited'?'limited':'failed',error.message)
+      }
+    })().catch(()=>globalThis.logger?.error?.('[小火花][商城] 开抢前刷新失败。')).finally(()=>this.jobs.delete(job))
+    this.jobs.add(job)
   }
   async run(id){
     let submitted=false
@@ -150,8 +168,8 @@ export class ShopService {
           requireValue(!good.end||good.nextTime<good.end,'官方已取消本商品后续批次。')
           this.store.update(id,p=>{p.at=good.nextTime;p.status='queued';p.message='官方已调整开放时间，预约已同步至下一批。';delete p.preparedAt});this.prepared.delete(id);return
         }
-        // Only keep device data in the short-lived preflight cache, never a cookie.
-        prepared={device:prepared.device,checkedAt:prepared.checkedAt,nextCheckAt:plan.mode==='next'?plan.at-1000:plan.at}
+        // Keep validated goods and device data briefly, never a cookie.
+        prepared={good:prepared.good,device:prepared.device,checkedAt:prepared.checkedAt,nextCheckAt:plan.mode==='next'?plan.at-1000:plan.at}
         this.prepared.set(id,prepared)
         this.store.update(id,p=>{p.status='ready';p.preparedAt=this.clock();p.message='检查完成，等待开放。'})
       }
@@ -161,21 +179,21 @@ export class ShopService {
       if(this.client.time()<plan.at){
         if(plan.mode==='next'&&this.client.time()>=plan.at-1000){
           prepared.nextCheckAt=plan.at
-          const account=await this.accounts.get(plan.owner,plan.accountId);this.bound(account,plan)
-          const good=await this.client.detail(account,plan.goodsId)
-          this.sameGood(good,plan);await this.validateTarget(account,good,plan)
-          if(!this.current(id))return
+          this.refreshBeforeOpening(plan,prepared)
         }
         if(this.client.time()<plan.at)return
       }
-      const limit=Math.max(1,Math.min(8,Number(this.settings().coin_shop_attempts)||5)),gap=Math.max(500,Math.min(5000,Number(this.settings().coin_shop_retry_ms)||1000))
+      const configured=this.settings(),limit=Math.max(1,Math.min(10,Number(configured.coin_shop_attempts)||10)),gap=Math.max(0,Math.min(5000,Number(configured.coin_shop_retry_ms)||0))
       if(plan.attempts>=limit){await this.finish(id,'failed','本次预约已达到尝试次数上限。');return}
       for(let attempt=Number(plan.attempts)||0;attempt<limit;attempt++){
         plan=this.current(id);if(!plan)return
         this.window(plan)
         let account=await this.accounts.get(plan.owner,plan.accountId);this.bound(account,plan)
-        const latestGood=await this.client.detail(account,plan.goodsId);this.sameGood(latestGood,plan)
-        await this.validateTarget(account,latestGood,plan)
+        // Scheduled POSTs use the validated preflight snapshot, not opening-time GETs.
+        // Immediate purchases retain their existing final online checks.
+        const latestGood=plan.mode==='next'?prepared.good:await this.client.detail(account,plan.goodsId)
+        this.sameGood(latestGood,plan,{waitForOpening:plan.mode==='next'})
+        if(plan.mode!=='next')await this.validateTarget(account,latestGood,plan)
         // These guards must follow the last network await. Bindings are read afresh,
         // and the deadline, cancellation and feature switch are checked synchronously.
         account=await this.accounts.get(plan.owner,plan.accountId);this.bound(account,plan)
@@ -190,7 +208,7 @@ export class ShopService {
         if(latest?.cancelRequested||this.stopped||!this.enabled()){await this.finish(id,'cancelled','已停止后续兑换尝试。');return}
         if(attempt+1>=limit){await this.finish(id,'failed',outcome.message+' 本次尝试已结束。');return}
         this.store.update(id,p=>{p.status='ready';p.message=outcome.message+' 正在等待下一次尝试。'})
-        await this.sleep(id,gap)
+        if(gap>0)await this.sleep(id,gap)
       }
     }catch(error){
       // An unloaded worker must never fail a reservation restored by the new instance.
