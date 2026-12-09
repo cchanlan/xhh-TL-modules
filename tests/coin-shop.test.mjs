@@ -177,3 +177,46 @@ test('社区兑换UID只能取当前验证账号，忽略外部UID且不接受�
  await assert.rejects(client.exchange({...account,id:undefined},{...plan,accountId:undefined},{id:'device',fp:'fingerprint'}),/账号不一致/)
  assert.equal(sent.length,1)
 })
+
+
+test('预约开抢前短暂非online不能提前判下架，开放后只提交一次',async t=>{
+ for(const status of ['offline','', 'pending']){
+  const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
+  x.setNow(p.at-15000);x.goods.status=status
+  await x.service.run(p.id)
+  assert.equal(x.store.plan(p.id).status,'ready');assert.equal(x.calls(),0)
+  x.setNow(p.at);await x.service.run(p.id)
+  assert.equal(x.store.plan(p.id).status,'ready');assert.equal(x.store.plan(p.id).attempts,0);assert.equal(x.calls(),0)
+  x.goods.status='online';x.setNow(p.at+1000);await x.service.run(p.id)
+  assert.equal(x.store.plan(p.id).status,'succeeded');assert.equal(x.calls(),1)
+ }
+})
+test('预约商品始终未开放在原窗口结束后停止，零兑换提交',async t=>{
+ const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
+ x.goods.status='offline';x.setNow(p.at-15000);await x.service.run(p.id)
+ for(const offset of [0,1000,19000,20000]){x.setNow(p.at+offset);await x.service.run(p.id);assert.equal(x.store.plan(p.id).status,'ready')}
+ x.setNow(p.at+20001);await x.service.run(p.id)
+ assert.equal(x.store.plan(p.id).status,'failed');assert.match(x.store.plan(p.id).message,/窗口已结束/);assert.equal(x.calls(),0)
+})
+test('等待开放不放宽价格、限购、有效期校验或立即兑换',async t=>{
+ for(const [key,value]of [['price',1900],['exchanged',1],['end',1]]){
+  const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
+  x.goods.status='offline';x.goods[key]=value;x.setNow(p.at-15000);await x.service.run(p.id)
+  assert.equal(x.store.plan(p.id).status,'failed');assert.equal(x.calls(),0)
+ }
+ const x=setup(t),p=await x.service.create(identity,x.input);x.goods.status='offline';await x.service.run(p.id)
+ assert.equal(x.store.plan(p.id).status,'failed');assert.equal(x.calls(),0)
+})
+test('预约等待开放期间取消、解绑、结果未知均不能再次提交',async t=>{
+ for(const action of ['cancel','unbind','unknown']){
+  const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
+  x.setNow(p.at-15000);x.goods.status='offline';await x.service.run(p.id)
+  x.setNow(p.at);await x.service.run(p.id)
+  if(action==='cancel')await x.service.cancel(identity,p.id)
+  if(action==='unbind')x.setLive(null)
+  if(action==='unknown')x.client.exchange=async()=>{throw new ShopError('提交结果未知','unknown')}
+  x.goods.status='online';x.setNow(p.at+1000);await x.service.run(p.id);await x.service.run(p.id)
+  assert.equal(x.store.plan(p.id).status,action==='cancel'?'cancelled':action==='unknown'?'unknown':'failed')
+  assert.equal(x.store.plan(p.id).attempts,action==='unknown'?1:0)
+ }
+})

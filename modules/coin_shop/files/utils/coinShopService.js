@@ -25,8 +25,8 @@ export class ShopService {
     const role=(await this.client.roles(account,good.gameBiz)).find(r=>r.uid===String(input.role?.uid)&&r.region===input.role?.region)
     requireValue(role,'请选择当前米游社账号自己的游戏角色。');return {role}
   }
-  checkGood(good){
-    requireValue(good.status==='online','商品已下架。')
+  checkGood(good,{waitForOpening=false}={}){
+    requireValue(waitForOpening||good.status==='online','商品当前未开放兑换，请稍后刷新。','availability')
     requireValue(!good.end||good.end>this.client.time(),'商品兑换已结束。')
     requireValue(!good.limit||good.exchanged<good.limit,'该账号已达到此商品的兑换次数上限。')
     requireValue([1,2].includes(good.type),'此商品类型暂不支持，请在官方商城兑换。')
@@ -117,7 +117,7 @@ export class ShopService {
   async preflight(plan){
     const account=await this.accounts.get(plan.owner,plan.accountId)
     requireValue(account.fingerprint===plan.fingerprint,'绑定账号或角色已变化，请重新预约。','binding')
-    const good=await this.client.detail(account,plan.goodsId);this.checkGood(good)
+    const good=await this.client.detail(account,plan.goodsId);this.checkGood(good,{waitForOpening:plan.mode==='next'&&!plan.attempts})
     requireValue(good.price===plan.price&&good.type===plan.type&&good.gameBiz===plan.gameBiz,'商品价格、类型或所属游戏已变化，请重新预约。')
     if(plan.type===1)requireValue(plan.addressFingerprint,'请重新选择并确认本预约的收货地址。')
     await this.validateTarget(account,good,plan)
@@ -176,6 +176,12 @@ export class ShopService {
       // An unloaded worker must never fail a reservation restored by the new instance.
       if(this.stopped&&!submitted)return
       const p=this.store.plan(id)
+      // Before the first POST, a scheduled item's availability can lag the opening.
+      // Keep the original deadline; never revive completed plans or repeat an uncertain POST.
+      if(!submitted&&error.code==='availability'&&p?.mode==='next'&&!p.attempts&&this.current(id)&&this.client.time()<=p.at+20000){
+        this.store.update(id,row=>{row.status=this.prepared.has(id)?'ready':'queued';row.message='等待官方开放兑换，正在重新确认商品状态。'})
+        return
+      }
       if(p&&ACTIVE.has(p.status))await this.finish(id,submitted||error.code==='unknown'?'unknown':error.code==='verification'?'verification':error.code==='limited'?'limited':'failed',error instanceof ShopError?error.message:'兑换暂时无法完成，请稍后重试。')
     }
   }
