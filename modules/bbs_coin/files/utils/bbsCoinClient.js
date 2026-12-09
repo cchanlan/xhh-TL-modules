@@ -313,7 +313,7 @@ async function pickLiveCredential(account) {
  *                   2026-08 实测：TRSS-Plugin 抢走 #扫码登录 用的是前者，故米游币全灭；
  *                   移除后落回 xiaoyao 重扫即恢复。
  *
- * 两者提示语不同，否则用户会反复扫同一个码。查询失败不影响判定，按「过期」保守处理。
+ * 两者提示语不同，否则用户会反复扫同一个码。查询失败保留为未知状态，不能据此删除 CK。
  *
  * 接口按 stoken 版本分流，混用会让复核恒失败：
  *   v1（stoken=...）  : api-takumi /auth/api/getCookieAccountInfoBySToken?stoken=&uid=
@@ -325,11 +325,11 @@ async function pickLiveCredential(account) {
  */
 async function stokenLiveAtPassport(stuid, cookie) {
   const stoken = cookiePart(cookie, 'stoken')
-  if (!stuid || !stoken) return false
+  if (!stuid || !stoken) return null
   const isV2 = stoken.startsWith('v2_')
   const mid = cookiePart(cookie, 'mid')
   // v2 的复核接口以 mid 定位账号，没 mid 问不了，只能按未知处理
-  if (isV2 && !mid) return false
+  if (isV2 && !mid) return null
   const url = isV2
     ? `https://passport-api.mihoyo.com/account/auth/api/getCookieAccountInfoBySToken?stoken=${encodeURIComponent(stoken)}&mid=${encodeURIComponent(mid)}`
     : `https://api-takumi.mihoyo.com/auth/api/getCookieAccountInfoBySToken?stoken=${encodeURIComponent(stoken)}&uid=${encodeURIComponent(stuid)}`
@@ -343,12 +343,14 @@ async function stokenLiveAtPassport(stuid, cookie) {
     : {}
   try {
     const res = await fetch(url, { headers, signal: AbortSignal.timeout(10000) })
-    if (!res.ok) return false
+    if (!res.ok) return null
     const j = await res.json()
-    return Number(j?.retcode) === 0
+    if (Number(j?.retcode) === 0) return true
+    if ([-100, -101, 10001, 10103].includes(Number(j?.retcode)) && /(登录|login|过期|失效|expired)/i.test(j?.message || '')) return false
+    return null
   } catch (err) {
     log.debug(`[xhh-TL][米游币] passport 复核失败 ${stuid}: ${err?.message}`)
-    return false
+    return null
   }
 }
 
@@ -358,14 +360,20 @@ async function stokenLiveAtPassport(stuid, cookie) {
  * passport 是活的，问题就是「社区作用域」而不是「过期」——按单份（且是最后一个失败的
  * 那份）判会把这种情况错报成过期。
  */
-async function expiredMsg(stuid, cookies) {
+async function expiredResult(stuid, cookies) {
   const list = (Array.isArray(cookies) ? cookies : [cookies]).filter(Boolean)
+  let unknown = !list.length
   for (const ck of list) {
-    if (await stokenLiveAtPassport(stuid, ck)) {
-      return '当前 stoken 不支持米游币，请重新【#扫码登录】'
-    }
+    const state = await stokenLiveAtPassport(stuid, ck)
+    if (state === true) return { authState: 'scope', msg: '当前 stoken 不支持米游币，请重新【#扫码登录】' }
+    if (state === null) unknown = true
   }
-  return 'stoken 已过期，请【#扫码登录】'
+  return unknown
+    ? { authState: 'unknown', msg: '暂时无法核对登录状态，请稍后重试' }
+    : { authState: 'expired', msg: 'stoken 已过期，请【#扫码登录】' }
+}
+async function expiredMsg(stuid, cookies) {
+  return (await expiredResult(stuid, cookies)).msg
 }
 
 /**
@@ -403,7 +411,7 @@ export async function runCoinTask(account, opts = {}) {
     // 定时场景（log:false + 汇总图无行则不发）会因此彻底静默，看着像「任务根本没跑」，故必须记一笔。
     if (isExpired(before.res)) {
       log.mark(`[xhh-TL][米游币] ${stuid} 查询任务态失败：stoken 失效`)
-      return { ...base, code: 'expired', msg: await expiredMsg(stuid, allCookies) }
+      return { ...base, code: 'expired', ...await expiredResult(stuid, allCookies) }
     }
     log.mark(
       `[xhh-TL][米游币] ${stuid} 查询任务态失败：retcode=${before.res?.retcode} ${before.res?.message || ''}`,
@@ -497,7 +505,7 @@ export async function runCoinTask(account, opts = {}) {
   // 3) 复查今日收益
   // 中途失效就不复查了：这一发必然也是 -100，白白多一次请求
   if (diedMidway) {
-    return { ...base, code: 'expired', msg: await expiredMsg(stuid, allCookies) }
+    return { ...base, code: 'expired', ...await expiredResult(stuid, allCookies) }
   }
   // ⚠️ 这里曾用「签到前后 total_points 之差」当收益，是错的 —— 米游社异步入账，
   //    签到回了 retcode=0 时余额还没加钱，差值恒 0（2026-10-14 实测：五个账号全部

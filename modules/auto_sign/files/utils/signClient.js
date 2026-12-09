@@ -148,8 +148,8 @@ async function doSignOne(uid, cookie, game = 'gs', opts = {}) {
   const recover = async (res, retry) => {
     if (refreshAttempted || ![-1, -100, -101, -10001, 1001, 10001, 10103].includes(Number(res?.retcode)) || !/(登录|login)/i.test(res?.message || '')) return res
     refreshAttempted = true
-    const { retryBoundCookie } = await import('./ckAutoRefresh.js')
-    return retryBoundCookie(res, { e: opts.e, qq: opts.qq, uid: opts.bindingUid || uid, game: opts.bindingGame || game, cookie, retry,
+    const { retrySignCookie } = await import('./signCookieLifecycle.js')
+    return retrySignCookie(res, { e: opts.e, qq: opts.qq, uid: opts.bindingUid || uid, game: opts.bindingGame || game, cookie, retry,
       onSuccess: ck => { cookie = ck } })
   }
   const readInfo = ck => fetch(infoUrl, {

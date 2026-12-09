@@ -1,0 +1,16 @@
+{
+  "id": "shared_sign_cookie",
+  "label": "签到凭据管理",
+  "description": "游戏签到与米游币签到共用的凭据刷新和失效清理。",
+  "coreApi": 2,
+  "dependencies": [
+    "shared_account"
+  ],
+  "entries": [],
+  "internal": true,
+  "sourceFiles": [
+    "utils/signCookieLifecycle.js"
+  ],
+  "minCoreVersion": "2.1.0",
+  "minNodeVersion": "18.17.0"
+}

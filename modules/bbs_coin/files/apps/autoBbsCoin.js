@@ -13,12 +13,12 @@ import plugin from '../../../lib/plugins/plugin.js'
 import Runtime from '../../../lib/plugins/runtime.js'
 import { runCoinTask, queryCoin, listBbsAccounts, listBbsOwners, FORUMS } from '../utils/bbsCoinClient.js'
 import { createUser } from '../utils/userBind.js'
+import { signCookieFor, checkSignCookie, retrySignCookie } from '../utils/signCookieLifecycle.js'
 import { quoteEnabled } from '../utils/replyHelper.js'
 import { renderTpl } from '../utils/render.js'
 import {
   config,
   pluginDir,
-  pickHelpBgImage,
   toFileUrl,
   toDataUrl,
 } from '../utils/pluginConfig.js'
@@ -149,7 +149,7 @@ export class autoBbsCoin extends plugin {
     subs.all[route.bot] = route
     if (!saveSubs(subs)) { await e.reply('保存米游币签到设置失败，请稍后重试', quoteEnabled()); return true }
     const cron = config().bbs_coin_cron || DEFAULT_CRON
-    await e.reply('已开启全部米游币签到' + (cron === DEFAULT_CRON ? '，每天凌晨 2 点开始' : '，按锅巴设置时间执行') + '\n自动读取 bot 保存的全部存活账号，汇总发到本群；缺少米游币登录凭据的账号会报失败。\n发送 #关闭全部米游币签到 停用。', quoteEnabled())
+    await e.reply('已开启全部米游币签到' + (cron === DEFAULT_CRON ? '，每天凌晨 2 点开始' : '，按锅巴设置时间执行') + '\n自动读取 bot 保存的全部存活账号，汇总发到本群；没有 CK 的账号直接跳过，CK 失效先刷新，确认仍失效后清除。\n发送 #关闭全部米游币签到 停用。', quoteEnabled())
     return true
   }
 
@@ -209,7 +209,8 @@ export class autoBbsCoin extends plugin {
   }
 
   async _runNowInner(e) {
-    const accounts = await listBbsAccounts(e.user_id, e)
+    const user = await createUser(e.user_id, e)
+    const accounts = (await listBbsAccounts(e.user_id, e)).filter(account => signCookieFor(user, account.stuid))
     if (!accounts.length) {
       e.reply(
         '没有可用的米游社账号，请先【#扫码登录】~',
@@ -247,7 +248,34 @@ export class autoBbsCoin extends plugin {
     for (const acc of accounts) {
       if (!taskIsCurrent() || !current() || config().bbs_coin_enable === false) break
       try {
-        results.push(await runCoinTask(acc, { games, e }))
+        const qq = String(acc.ownerQq || e?.originalUserId || e?.user_id || '')
+        const user = await createUser(qq, e)
+        if (!signCookieFor(user, acc.stuid)) continue
+        const status = await checkSignCookie(user, acc.stuid, { e, qq })
+        if (status.skipped) continue
+        if (!status.ok) {
+          results.push({ code: 'expired', msg: status.res?._xhhCkDeleted ? '登录凭据刷新后仍失效，已移除 CK，请重新【#扫码登录】' : '暂时无法恢复登录状态，请稍后重试', stuid: acc.stuid, rows: [] })
+          continue
+        }
+        let result = await runCoinTask(acc, { games, e })
+        // 社区权限不足与网络未知均保留 CK；只有通行证明确失效才进入刷新/清理。
+        if (result.code === 'expired' && result.authState === 'expired') {
+          let after = result
+          const recovered = await retrySignCookie({ retcode: -100, message: '登录状态失效' }, {
+            e, qq, cookie: status.cookie,
+            retry: async () => {
+              const fresh = (await listBbsAccounts(qq, e)).find(account => String(account.stuid) === String(acc.stuid))
+              if (!fresh) return { retcode: 1, message: '暂无社区任务凭据' }
+              after = await runCoinTask(fresh, { games, e })
+              return after.code === 'ok' || after.code === 'done' ? { retcode: 0 }
+                : after.authState === 'expired' ? { retcode: -100, message: '登录状态失效' }
+                  : { retcode: 1, message: '社区任务暂不可用' }
+            },
+          })
+          result = recovered._xhhCkDeleted
+            ? { ...after, code: 'expired', msg: '登录凭据刷新后仍失效，已移除 CK，请重新【#扫码登录】' } : after
+        }
+        results.push(result)
       } catch (err) {
         logger?.error?.(`[xhh-TL][米游币] ${acc.stuid} 任务异常: ${err.message}`)
         results.push({ code: 'fail', msg: '任务异常', stuid: acc.stuid, rows: [], gained: 0, after: 0, pending: false })
@@ -282,11 +310,12 @@ export class autoBbsCoin extends plugin {
         const event = this.makeFakeE(qq, route.group, { ...route, user: qq, account: qq })
         const user = await createUser(qq, event)
         for (const [id, mys] of Object.entries(user.mysUsers || {})) {
-          if (mys?.type !== 'hoyolab' && (mys?.ck || mys?.stoken)) missing.set(String(id), qq)
+          if (signCookieFor(user, id)) missing.set(String(id), qq)
         }
         for (const acc of await listBbsAccounts(qq, event)) {
+          if (!signCookieFor(user, acc.stuid)) continue
           const id = String(acc.stuid), prior = accounts.get(id)
-          if (!prior) accounts.set(id, { account: { ...acc, alts: [...(acc.alts || [])] }, event, qq })
+          if (!prior) accounts.set(id, { account: { ...acc, ownerQq: String(qq), alts: [...(acc.alts || [])] }, event, qq })
           else {
             const cookies = new Set([prior.account.cookie, ...prior.account.alts.map(a => a.cookie)])
             for (const candidate of [acc, ...(acc.alts || [])]) if (!cookies.has(candidate.cookie)) {
@@ -304,7 +333,7 @@ export class autoBbsCoin extends plugin {
       let result = cache.get(id)
       if (!result) {
         const results = await this.runAccounts([item.account], games, item.event, current)
-        if (!results.length) return
+        if (!results.length) { if (!current()) return; continue }
         result = results[0]; cache.set(id, result)
       }
       this._tallyCoin(agg, result)
@@ -429,9 +458,10 @@ export class autoBbsCoin extends plugin {
       cfg.bbs_coin_theme || cfg.auto_sign_theme || cfg.hold_rate_theme || cfg.gs_all_abyss_theme || 'light',
     ).toLowerCase()
     const theme = themeRaw === 'dark' ? 'dark' : 'light'
-    // CSS background 用 file:// 有截图竞态（见 pluginConfig.toDataUrl 注释），内联成 data URI
-    const bgImage = toDataUrl(pickHelpBgImage({ logTag: 'xhh-TL][bbsCoin' }))
-    const coinIcon = toFileUrl(path.join(pluginDir, 'resources/help/icons/signin.webp'))
+    // 品牌素材随本模块分发；不依赖可选商城或背景素材模块。
+    const mysLogo = toDataUrl(path.join(pluginDir, 'resources/bbs_coin/mys-logo.webp'))
+    const mysMascot = toDataUrl(path.join(pluginDir, 'resources/bbs_coin/mys-mascot.png'))
+    const fontUrl = toFileUrl(path.join(pluginDir, 'resources/font/NotoSansCJKsc-Regular.ttf'))
     const tplFile = path.join(pluginDir, 'resources/bbs_coin/bbs_coin.html')
 
     const renderData = {
@@ -440,8 +470,10 @@ export class autoBbsCoin extends plugin {
       accountTotal: signedAcc + alreadyAcc,
       signedAcc,
       alreadyAcc,
-      bgImage,
-      coinIcon,
+      brandArt: toDataUrl(path.join(pluginDir, 'resources/help/icons/spark.webp')),
+      mysLogo,
+      mysMascot,
+      fontUrl,
       headerIcons,
       gained,
       totalCoin,

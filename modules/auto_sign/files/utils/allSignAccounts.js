@@ -4,8 +4,7 @@ import path from 'node:path'
 import fetch from 'node-fetch'
 import { queryAll } from './sqlite.js'
 import { getStokenDirs } from './pluginConfig.js'
-import { findStokenEntry, stokenToCookie } from './auth.js'
-import { retryBoundCookie } from './ckAutoRefresh.js'
+import { signCookieFor, retrySignCookie } from './signCookieLifecycle.js'
 
 const BIZ = { hk4e_cn: 'gs', hkrpg_cn: 'sr', nap_cn: 'zzz', hyg_cn: 'hyg' }
 export async function getAllSignOwners() {
@@ -32,13 +31,12 @@ export async function discoverSignAccounts(user, { e, qq, seen = new Set(), curr
     if (mys?.type === 'hoyolab' || seen.has(String(ltuid))) continue
     const sourceGame = ['gs', 'sr', 'zzz'].find(g => mys?.uids?.[g]?.length)
     const sourceUid = sourceGame ? String(mys.uids[sourceGame][0]) : ''
-    let ck = mys?.ck || ''
+    let ck = signCookieFor(user, ltuid)
+    if (!ck) {
+      if (mys?.ck && /cookie_token(?:_v2)?=/.test(mys.ck)) errors.push('登录凭据与绑定账号不一致')
+      continue
+    }
     try {
-      if (!/cookie_token(?:_v2)?=/.test(ck) && sourceUid) {
-        const entry = findStokenEntry(user.qq || qq, sourceUid)
-        if (entry && String(entry.stuid || entry.ltuid || '') === String(ltuid)) ck = (await stokenToCookie(entry)) || ck
-      }
-      if (!/cookie_token(?:_v2)?=/.test(ck)) { errors.push('登录凭据不完整'); continue }
       const owner = /(?:^|;\s*)(?:account_id|ltuid)(?:_v2)?=([^;]+)/.exec(ck)?.[1]
       if (!owner || owner !== String(ltuid)) { errors.push('登录凭据与绑定账号不一致'); continue }
       const read = cookie => fetch('https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie', {
@@ -46,7 +44,7 @@ export async function discoverSignAccounts(user, { e, qq, seen = new Set(), curr
       }).then(r => { if (!r.ok) throw new Error('角色接口请求失败'); return r.json() })
       if (!current()) break
       let res = await read(ck)
-      if (sourceUid && current()) res = await retryBoundCookie(res, { e, qq, uid: sourceUid, game: sourceGame, cookie: ck, retry: read, onSuccess: value => { ck = value } })
+      if (current()) res = await retrySignCookie(res, { e, qq, uid: sourceUid, game: sourceGame, cookie: ck, retry: read, onSuccess: value => { ck = value } })
       if (Number(res?.retcode) !== 0 || !Array.isArray(res?.data?.list)) { errors.push('角色查询失败，请检查登录状态'); continue }
       const accountRoles = { gs: [], sr: [], zzz: [], hyg: [] }, roles = new Set()
       for (const role of res.data.list) {

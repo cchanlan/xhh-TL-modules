@@ -6,7 +6,8 @@
   "dependencies": [
     "shared_account",
     "shared_sqlite",
-    "shared_fonts"
+    "shared_fonts",
+    "shared_sign_cookie"
   ],
   "entries": [
     {
@@ -19,7 +20,9 @@
   "sourceFiles": [
     "apps/autoBbsCoin.js",
     "resources/bbs_coin/bbs_coin.html",
-    "utils/bbsCoinClient.js"
+    "utils/bbsCoinClient.js",
+    "resources/bbs_coin/mys-logo.webp",
+    "resources/bbs_coin/mys-mascot.png"
   ],
   "minCoreVersion": "2.1.0",
   "minNodeVersion": "18.17.0"

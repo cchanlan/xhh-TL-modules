@@ -1,7 +1,7 @@
 import { taskIsCurrent } from '../utils/taskLifecycle.js'
 import { subscriptionRoute, deliveryGroup, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
 /** 米游社签到：保留个人手动签到，主人统一管理全部 CK 的每日自动签到。
- * #全部签到（群友仅本人；主人bot全部账号），#开启自动签到 / #关闭自动签到（仅主人）
+ * #全部游戏签到（群友仅本人；主人bot全部账号），#开启全部游戏签到 / #关闭全部游戏签到（仅主人）
  * #原神签到 / #星铁签到 / #绝区零签到 / #星布谷地签到（个人手动）
  * #签到列表 / #签到状态 / #签到查询（可加“自动”前缀）
  */
@@ -11,14 +11,14 @@ import path from 'path'
 import moment from 'moment'
 import plugin from '../../../lib/plugins/plugin.js'
 import Runtime from '../../../lib/plugins/runtime.js'
-import { createUser, hasRuntimeBinding } from '../utils/userBind.js'
+import { createUser } from '../utils/userBind.js'
 import { getServer } from '../utils/mysClient.js'
 import { getAllSignOwners, discoverSignAccounts } from '../utils/allSignAccounts.js'
 import { getSignAccounts } from '../utils/signAccounts.js'
 import { getHygSignAccounts } from '../utils/hygAccounts.js'
-import { findStokenEntry, stokenToCookie } from '../utils/auth.js'
+import { signCookieFor } from '../utils/signCookieLifecycle.js'
 import { signOne, GAME_LABEL } from '../utils/signClient.js'
-import { config, pluginDir, pickHelpBgImage, toFileUrl, toDataUrl } from '../utils/pluginConfig.js'
+import { config, pluginDir, toFileUrl, toDataUrl } from '../utils/pluginConfig.js'
 import { quoteEnabled } from '../utils/replyHelper.js'
 import { renderTpl } from '../utils/render.js'
 import { guardModule } from '../utils/modules.js'
@@ -96,9 +96,9 @@ export class autoSign extends plugin {
       event: 'message',
       priority: -Infinity,
       rule: [
-        { reg: '^\\s*#?全部签到\\s*$', fnc: 'signAll' },
-        { reg: '^\\s*#?开启自动签到\\s*$', fnc: 'onAll', permission: 'master' },
-        { reg: '^\\s*#?关闭自动签到\\s*$', fnc: 'offAll', permission: 'master' },
+        { reg: '^\\s*#?全部游戏签到\\s*$', fnc: 'signAll' },
+        { reg: '^\\s*#?开启全部游戏签到\\s*$', fnc: 'onAll', permission: 'master' },
+        { reg: '^\\s*#?关闭全部游戏签到\\s*$', fnc: 'offAll', permission: 'master' },
         // 立即签到
         { reg: `^\\s*#?${GAME_ALIAS.gs}签到\\s*$`, fnc: 'signGs' },
         { reg: `^\\s*#?${GAME_ALIAS.sr}签到\\s*$`, fnc: 'signSr' },
@@ -128,7 +128,7 @@ export class autoSign extends plugin {
     subs.all[route.bot] = route
     if (!saveSubs(subs)) { await e.reply('保存自动签到设置失败，请稍后重试', quoteEnabled()); return true }
     const cron = config().auto_sign_cron || DEFAULT_CRON
-    await e.reply('已开启全部账号自动签到' + (cron === DEFAULT_CRON ? '，每天凌晨 2 点开始' : '，按锅巴设置的签到时间执行') + '\n自动读取 bot 保存的存活 CK，签到全部支持的游戏角色，汇总发到本群。\n发送 #全部签到 立即执行；#关闭自动签到 停用。', quoteEnabled())
+    await e.reply('已开启全部账号自动签到' + (cron === DEFAULT_CRON ? '，每天凌晨 2 点开始' : '，按锅巴设置的签到时间执行') + '\n自动读取 bot 保存的存活 CK，签到全部支持的游戏角色，汇总发到本群。\n发送 #全部游戏签到 立即执行；#关闭全部游戏签到 停用。', quoteEnabled())
     return true
   }
 
@@ -156,12 +156,12 @@ export class autoSign extends plugin {
   async signAll(e) {
     if (this._groupOnly(e) || this._disabled(e)) return true
     await this._withLock(async () => {
-      await e.reply(e.isMaster ? '开始全部签到，正在读取 bot 保存的 CK 和游戏角色，请稍候…' : '开始个人全部签到，正在读取你绑定的账号和游戏角色，请稍候…', quoteEnabled())
+      await e.reply(e.isMaster ? '开始全部游戏签到，正在读取 bot 保存的 CK 和游戏角色，请稍候…' : '开始个人全部游戏签到，正在读取你绑定的账号和游戏角色，请稍候…', quoteEnabled())
       try {
         const route = subscriptionRoute(e)
         await this.runGlobal(route, new Map(), e, e.isMaster ? null : route.account)
       }
-      catch (error) { logger?.error?.('[xhh-TL][全部签到] 执行失败：' + error.message); await e.reply('全部签到执行失败，请稍后重试；已完成的签到不会撤销', quoteEnabled()) }
+      catch (error) { logger?.error?.('[xhh-TL][全部游戏签到] 执行失败：' + error.message); await e.reply('全部游戏签到执行失败，请稍后重试；已完成的签到不会撤销', quoteEnabled()) }
     }, e)
     return true
   }
@@ -195,7 +195,7 @@ export class autoSign extends plugin {
         }
       } catch (error) {
         readErrors++
-        logger?.warn?.('[xhh-TL][全部签到] 账号读取失败：' + (error?.name || 'Error'))
+        logger?.warn?.('[xhh-TL][全部游戏签到] 账号读取失败：' + (error?.name || 'Error'))
       }
     }
     if (!current()) return
@@ -204,7 +204,7 @@ export class autoSign extends plugin {
     const count = Object.values(agg.games).reduce((n, b) => n + b.ok + b.already + b.expired + b.fail, 0)
     if (readErrors || !count || !reported) {
       const failed = Object.values(agg.games).reduce((n, b) => n + b.expired + b.fail, 0)
-      const text = (count ? '全部签到完成：成功 ' + (count - failed) + '，失败 ' + failed + '。' : '本轮没有可签到的游戏角色。') + (readErrors ? '有 ' + readErrors + ' 项账号或角色读取失败，请检查登录状态后重试。' : (!count ? '请先扫码登录并确认账号下有支持的游戏角色。' : ''))
+      const text = (count ? '全部游戏签到完成：成功 ' + (count - failed) + '，失败 ' + failed + '。' : '本轮没有可签到的游戏角色。') + (readErrors ? '有 ' + readErrors + ' 项账号或角色读取失败，请检查登录状态后重试。' : (!count ? '请先扫码登录并确认账号下有支持的游戏角色。' : ''))
       if (manual) await manual.reply(text, quoteEnabled())
       else if (current()) await deliveryGroup(route.group, route.bot).group.sendMsg(text)
     }
@@ -271,7 +271,7 @@ export class autoSign extends plugin {
     const route = loadSubs().all[String(e.self_id ?? e.bot?.uin ?? '')]
     await e.reply(route
       ? '全部账号自动签到：已开启\n执行时间：' + (config().auto_sign_cron || DEFAULT_CRON) + '\n汇总群：' + route.group
-      : '全部账号自动签到：未开启\n请机器人主人发送 #开启自动签到，每天凌晨 2 点开始。', quoteEnabled())
+      : '全部账号自动签到：未开启\n请机器人主人发送 #开启全部游戏签到，每天凌晨 2 点开始。', quoteEnabled())
     return true
   }
 
@@ -298,19 +298,10 @@ export class autoSign extends plugin {
       const key = game + ':' + (region || getServer(uid, game)) + ':' + uid
       if (prepared?.cache?.has(key)) { results.push(prepared.cache.get(key)); continue }
       try {
-        let ck = boundCk
-        // 无宿主的旧版 stoken 用户仍可换完整 CK，但只能换本角色属主的凭证。
-        if (!hasRuntimeBinding(event) && !/cookie_token(?:_v2)?=/.test(ck)) {
-          const entry = findStokenEntry(user.qq || qq, uid)
-          if (entry && String(entry.stuid || entry.ltuid || '') === ltuid) {
-            ck = (await stokenToCookie(entry)) || ck
-          }
-        }
-        if (!/cookie_token(?:_v2)?=/.test(ck)) {
-          logger?.warn?.(`[xhh-TL][自动签到] ${qq}/${game} uid=${uid} ltuid=${ltuid} 缺少签到凭证`)
-          results.push({ uid, code: 'expired', msg: `${GAME_LABEL[game]} 缺少完整登录凭据，请【#扫码登录】`, game })
-          continue
-        }
+        // 每个角色执行前重读属主，前一个角色已清理的 CK 不会继续参与。
+        const liveUser = await createUser(qq, event)
+        const ck = signCookieFor(liveUser, ltuid)
+        if (!ck) continue
         // 签到撞码时只会走全自动过码服务，定时任务（e 为空）同样有效
         const opts = {
           autoVerifyAddr: config().auto_verify_addr || '',
@@ -339,7 +330,7 @@ export class autoSign extends plugin {
       for (const route of Object.values(loadSubs().all)) {
         if (!taskIsCurrent()) break
         try { await this.runGlobal(route, cache) }
-        catch (error) { logger?.error?.('[xhh-TL][全部签到] 定时执行失败：' + error.message) }
+        catch (error) { logger?.error?.('[xhh-TL][全部游戏签到] 定时执行失败：' + error.message) }
       }
     })
   }
@@ -424,18 +415,23 @@ export class autoSign extends plugin {
       cfg.auto_sign_theme || cfg.hold_rate_theme || cfg.gs_all_abyss_theme || 'light',
     ).toLowerCase()
     const theme = themeRaw === 'dark' ? 'dark' : 'light'
-    // CSS background 用 file:// 有截图竞态（见 pluginConfig.toDataUrl 注释），内联成 data URI
-    const bgImage = toDataUrl(pickHelpBgImage({ logTag: 'xhh-TL][autoSign' }))
-    const signIcon = toFileUrl(path.join(pluginDir, 'resources/help/icons/signin.webp'))
+    // 品牌素材随本模块分发；不依赖可选商城或背景素材模块。
+    const mysLogo = toDataUrl(path.join(pluginDir, 'resources/auto_sign/mys-logo.webp'))
+    const mysMascot = toDataUrl(path.join(pluginDir, 'resources/auto_sign/mys-mascot.png'))
+    const fontUrl = toFileUrl(path.join(pluginDir, 'resources/font/NotoSansCJKsc-Regular.ttf'))
     const tplFile = path.join(pluginDir, 'resources/auto_sign/auto_sign.html')
 
     const renderData = {
       theme,
-      bgImage,
-      signIcon,
+      brandArt: toDataUrl(path.join(pluginDir, 'resources/help/icons/spark.webp')),
+      mysLogo,
+      mysMascot,
+      fontUrl,
       headerIcons,
       totalCost,
       unsigned,
+      completed: rows.reduce((sum, row) => sum + row.ok, 0),
+      roleTotal: rows.reduce((sum, row) => sum + row.ok + row.fail, 0),
       rows,
       generatedAt: moment().format('MM-DD HH:mm'),
     }

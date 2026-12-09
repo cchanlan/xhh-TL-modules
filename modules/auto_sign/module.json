@@ -6,7 +6,8 @@
   "dependencies": [
     "shared_account",
     "shared_fonts",
-    "shared_sqlite"
+    "shared_sqlite",
+    "shared_sign_cookie"
   ],
   "entries": [
     {
@@ -22,7 +23,9 @@
     "utils/signClient.js",
     "utils/hygAccounts.js",
     "resources/auto_sign/hyg.png",
-    "utils/allSignAccounts.js"
+    "utils/allSignAccounts.js",
+    "resources/auto_sign/mys-logo.webp",
+    "resources/auto_sign/mys-mascot.png"
   ],
   "minCoreVersion": "2.1.0",
   "minNodeVersion": "18.17.0"
