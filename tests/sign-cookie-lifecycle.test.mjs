@@ -10,8 +10,9 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 const require=createRequire(import.meta.url),YAML=require('yaml')
 let DatabaseSync
 try { ({DatabaseSync}=await import('node:sqlite')) } catch {}
-const cookiePart=(s,k)=>new RegExp('(?:^|;\\s*)'+k+'(?:_v2)?=([^;]*)').exec(s)?.[1]||''
+const cookiePart=(s,k)=>new RegExp('(?:^|;\\s*)'+k+'=([^;]*)').exec(s)?.[1]||''
 const old='account_id=11;cookie_token=old;',fresh='account_id=11;cookie_token=fresh;'
+const oldV2='account_id_v2=11;ltuid_v2=11;cookie_token_v2=old-v2;'
 const dead={retcode:-100,message:'登录状态失效'},good={retcode:0,data:{list:[]}}
 const code=fs.readFileSync(path.join(root,'modules/shared_sign_cookie/files/utils/signCookieLifecycle.js'),'utf8').replace(/^import .*$/gm,'').replace(/export (async )?function/g,'$1function').replace("await import('node:sqlite')",'({DatabaseSync:globalThis.DatabaseSync})')
 function harness(t,extra={}){
@@ -23,6 +24,9 @@ function harness(t,extra={}){
  return {dir,user,ctx,...ctx.api,run,writes,marks,calls}
 }
 test('无CK、空票据、国际服与属主不匹配均不参与',t=>{const h=harness(t);for(const ck of ['', 'account_id=11;cookie_token=;', 'account_id=11;stoken=root;', 'account_id=22;cookie_token=other;', 'account_id=11;cookie_token=null;'])assert.equal(h.signCookieFor({mysUsers:{11:{ck}}},'11'),'');assert.equal(h.signCookieFor({mysUsers:{11:{ck:old,type:'hoyolab'}}},'11'),'')})
+test('真实字段解析兼容v2账号ID和cookie_token，仍拒绝错属主',t=>{const h=harness(t);assert.equal(h.signCookieFor({mysUsers:{11:{ck:oldV2}}},'11'),oldV2);assert.equal(h.signCookieFor({mysUsers:{11:{ck:'account_id_v2=22;cookie_token_v2=other;'}}},'11'),'');assert.equal(h.signCookieFor({mysUsers:{11:{ck:'account_id_v2=11;ltuid_v2=12;cookie_token_v2=bad;'}}},'11'),'')})
+test('v2登录失效刷新按cookie里的v2账号ID选同账号并成功写回',async t=>{const h=harness(t);h.user.mysUsers[11].ck=oldV2;let seen;const r=await h.retrySignCookie(dead,{qq:'q',uid:'1001',cookie:oldV2,retry:async ck=>{h.calls.push(ck);return good},refreshCk:async(q,uid,opts)=>{seen={q,uid,opts};return {ck:fresh}},writeCookie:async x=>{h.writes.push(x);return true}});assert.equal(r.retcode,0);assert.equal(seen.opts.accountId,'11');assert.deepEqual(h.calls,[fresh]);assert.equal(h.writes[0].oldCookie,oldV2);assert.equal(h.writes[0].cookie,fresh)})
+test('v2 YAML凭据更新按cookie_token_v2原值匹配',async t=>{const h=harness(t),file=path.join(h.dir,'tokens.yaml');h.user.mysUsers[11].ck=oldV2;fs.writeFileSync(file,YAML.stringify({a:{stuid:'11',ck_stoken:oldV2,cookie_token_v2:'old-v2',stoken:'root'}}));assert.equal(await h.writeSignCookie({qq:'q',accountId:'11',oldCookie:oldV2,cookie:fresh,user:h.user,dbFile:path.join(h.dir,'absent.db'),files:[file]}),true);const row=YAML.parse(fs.readFileSync(file,'utf8')).a;assert.equal(row.ck_stoken,fresh);assert.equal(row.cookie_token_v2,'fresh');assert.equal(h.user.mysUsers[11].ck,fresh)})
 test('已有CK失效先刷新同账号，复验成功才写回',async t=>{const h=harness(t);let seen;const r=await h.run(dead,{refreshCk:async(q,uid,opts)=>{seen={q,uid,opts};return {ck:fresh}}});assert.equal(r.retcode,0);assert.equal(seen.opts.accountId,'11');assert.deepEqual(h.calls,[fresh]);assert.equal(h.writes[0].cookie,fresh);assert.equal(h.marks.length,0)})
 test('刷新后的CK仍明确失效，只清除原CK',async t=>{const h=harness(t);const r=await h.run(dead,{retry:async()=>dead});assert.equal(r._xhhCkDeleted,true);assert.equal(h.writes[0].oldCookie,old);assert.equal(h.writes[0].cookie,'');assert.equal(h.marks.length,1)})
 test('根凭据明确失效才清除，刷新网络失败保留CK',async t=>{for(const stokenDead of [true,false]){const h=harness(t);const r=await h.run(dead,{refreshCk:async()=>({ck:'',stokenDead})});assert.equal(h.writes.length,stokenDead?1:0);assert.equal(!!r._xhhCkDeleted,stokenDead)}})
