@@ -9,12 +9,22 @@ import { cookiePart, refreshCkDetailed, findStokenEntry } from './auth.js'
 import { getStokenCandidateFiles } from './pluginConfig.js'
 import { addDeleted } from './deletedCk.js'
 
+function cookieAccountId(cookie) {
+  const ids = ['account_id', 'account_id_v2', 'ltuid', 'ltuid_v2']
+    .map(key => cookiePart(cookie, key)).filter(Boolean)
+  return ids.length && ids.every(id => id === ids[0]) ? ids[0] : ''
+}
+
+function cookieToken(cookie, field = 'cookie_token') {
+  return cookiePart(cookie, field) || cookiePart(cookie, field === 'cookie_token' ? 'cookie_token_v2' : 'cookie_token')
+}
+
 export function signCookieFor(user, accountId) {
   const account = user?.mysUsers?.[String(accountId)]
   if (!account || account.type === 'hoyolab') return ''
   const cookie = typeof account.ck === 'string' ? account.ck : ''
-  const id = cookiePart(cookie, 'account_id') || cookiePart(cookie, 'ltuid')
-  const token = cookiePart(cookie, 'cookie_token')
+  const id = cookieAccountId(cookie)
+  const token = cookieToken(cookie)
   return id === String(accountId) && token && !['null', 'undefined'].includes(token) ? cookie : ''
 }
 export function signLoginExpired(res) {
@@ -61,7 +71,7 @@ export async function writeSignCookie({ qq, accountId, oldCookie, cookie, e, use
     for (const entry of Object.values(data)) {
       if (!entry || typeof entry !== 'object') continue
       const raw = entry.ck || entry.cookie || entry.ck_stoken || ''
-      const id = String(entry.stuid || entry.ltuid || cookiePart(raw, 'account_id') || cookiePart(raw, 'ltuid') || '')
+      const id = String(entry.stuid || entry.ltuid || cookieAccountId(raw))
       if (id !== String(accountId)) continue
       let entryDirty = false
       for (const field of ['ck', 'cookie', 'ck_stoken']) {
@@ -71,8 +81,10 @@ export async function writeSignCookie({ qq, accountId, oldCookie, cookie, e, use
         entryDirty = dirty = changed = true
       }
       for (const field of ['cookie_token', 'cookie_token_v2']) {
-        if (String(entry[field] || '') !== cookiePart(oldCookie, 'cookie_token') || !entry[field]) continue
-        if (cookie) entry[field] = cookiePart(cookie, 'cookie_token')
+        const oldToken = cookiePart(oldCookie, field)
+        if (!oldToken || String(entry[field] || '') !== oldToken) continue
+        const newToken = cookieToken(cookie, field)
+        if (cookie && newToken) entry[field] = newToken
         else delete entry[field]
         entryDirty = dirty = changed = true
       }
@@ -113,7 +125,7 @@ export async function retrySignCookie(res, { e, qq, uid = '', game = 'gs', cooki
   refreshCk = refreshCkDetailed, loadUser = createUser, findEntry = findStokenEntry,
   writeCookie = writeSignCookie, markDeleted = addDeleted } = {}) {
   if (!signLoginExpired(res) || !qq || !cookie || typeof retry !== 'function') return res
-  const accountId = cookiePart(cookie, 'account_id') || cookiePart(cookie, 'ltuid')
+  const accountId = cookieAccountId(cookie)
   const failed = state => ({ ...res, _xhhCkRefresh: state })
   if (!accountId) return res
   try {
