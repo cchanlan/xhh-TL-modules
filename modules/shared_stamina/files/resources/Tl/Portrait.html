@@ -13,7 +13,7 @@
 <body>
   <div class="pt-row">
     {{each ds d}}
-    <div class="pt-card pt-{{d.game}} {{d.expedition ? 'pt-has-expedition' : ''}} {{d.palette ? 'pt-adaptive' : ''}} {{d.palette && d.palette.wide ? 'pt-wide' : ''}} {{d.palette && d.palette.alpha ? 'pt-alpha' : ''}}"{{if d.palette}} style="--pt-top:{{d.palette.top}};--pt-bottom:{{d.palette.bottom}};--pt-top-strong:{{d.palette.top}}80;--pt-top-mid:{{d.palette.top}}45;--pt-top-soft:{{d.palette.top}}12;--pt-bottom-strong:{{d.palette.bottom}}9e;--pt-bottom-soft:{{d.palette.bottom}}14"{{/if}}>
+    <div class="pt-card pt-{{d.game}} {{d.expedition ? 'pt-has-expedition' : ''}} {{d.palette ? 'pt-adaptive' : ''}} {{d.palette && d.palette.wide ? 'pt-wide' : ''}} {{d.palette && d.palette.alpha ? 'pt-alpha' : ''}}"{{if d.palette}} style="--pt-top:{{d.palette.top}};--pt-bottom:{{d.palette.bottom}};--pt-accent:{{d.palette.accent}};--pt-top-strong:{{d.palette.top}}80;--pt-top-mid:{{d.palette.top}}45;--pt-top-soft:{{d.palette.top}}12;--pt-bottom-strong:{{d.palette.bottom}}9e;--pt-bottom-soft:{{d.palette.bottom}}14"{{/if}}>
     <!-- 右侧清晰立绘：用 img 承载，遮罩才能贴着图片自身左缘淡入 -->
     {{if d.portrait}}
     <div class="pt-portrait"><div class="pt-portrait-blur" style="background-image: url({{d.portrait}})"></div><img src="{{d.portrait}}" alt="" /></div>
@@ -49,7 +49,7 @@
         <div class="pt-bar-body">
           <div class="pt-bar-head">
             <span class="pt-bar-name">{{bar.name}}</span>
-            <span class="pt-bar-val {{bar.warn ? 'warn' : ''}}">{{bar.cur}}<i>/{{bar.max}}</i></span>
+            <span class="pt-bar-val {{bar.warn ? 'warn' : ''}}"><b>{{bar.cur}}</b><span>/{{bar.max}}</span></span>
           </div>
           <div class="pt-bar-track">
             <div class="pt-bar-fill {{bar.warn ? 'warn' : ''}}" style="width: {{bar.pct}}%"></div>
@@ -79,7 +79,7 @@
       <div class="pt-user">
         <img class="pt-avatar" src="https://q1.qlogo.cn/g?b=qq&s=640&nk={{qq}}.jpg" />
         <div class="pt-user-text">
-          <div class="pt-name"><span class="pt-name-icon">◆</span>{{qqname}}</div>
+          <div class="pt-name">{{qqname}}</div>
           {{if d.uid}}<div class="pt-uid">UID：{{d.uid}}</div>{{/if}}
         </div>
       </div>
