@@ -8,6 +8,23 @@ export class ShopError extends Error {
   constructor(message, code = 'business', status = 400) { super(message); this.code = code; this.status = status }
 }
 export const requireValue = (ok, message, code) => { if (!ok) throw new ShopError(message, code) }
+export const ACTIVE=new Set(['queued','preparing','ready','submitting'])
+const stopFallback={
+  succeeded:'立即兑换已成功，下一批预约已取消，不会重复扣币。',
+  unknown:'立即兑换结果待确认，已停止下一批预约。请先在米游社核对兑换记录。',
+  verification:'立即兑换需要安全验证，已停止下一批预约。请先在米游社完成验证。',
+  limited:'官方限制请求频率，已停止下一批预约。请稍后重新确认。'
+}
+function settleFallback(plans,order,now){
+  if(!order.fallbackId||ACTIVE.has(order.status))return
+  const fallback=plans[order.fallbackId]
+  if(!fallback||fallback.heldBy!==order.id)return
+  delete fallback.heldBy
+  if(fallback.status!=='queued')return // Never restore a reservation explicitly cancelled by the user.
+  fallback.updatedAt=now
+  if(['failed','missed','cancelled'].includes(order.status))fallback.message='本次未兑换，已保留原定时间的预约。'
+  else {fallback.status='cancelled';fallback.finishedAt=now;fallback.message=stopFallback[order.status]||'已停止下一批预约，请核对本次兑换记录。'}
+}
 export class ShopStore {
   constructor(file, now = Date.now) { this.file = file; this.now = now }
   load() {
@@ -58,13 +75,14 @@ export class ShopStore {
   logout(raw) { this.change(s => { delete s.sessions[digest(raw)] }) }
   plans(owner) { return Object.values(this.load().plans).filter(p => p.owner === owner).sort((a,b) => b.createdAt-a.createdAt) }
   plan(id) { return this.load().plans[id] }
-  update(id, fn) { return this.change(s => { const p=s.plans[id]; if (!p) throw new ShopError('预约不存在。'); fn(p); p.updatedAt=this.now(); return structuredClone(p) }) }
+  update(id, fn) { return this.change(s => { const p=s.plans[id]; if (!p) throw new ShopError('预约不存在。'); fn(p); p.updatedAt=this.now(); settleFallback(s.plans,p,p.updatedAt); return structuredClone(p) }) }
   recover() {
     this.change(s => { for (const p of Object.values(s.plans)) {
       if(p.notification==='sending')p.notification='failed'
-      if(p.cancelRequested && ['queued','preparing','ready'].includes(p.status)){p.status='cancelled';p.message='已取消后续兑换尝试。';p.finishedAt=this.now();continue}
-      if (p.status === 'submitting') { p.status='unknown'; p.message='兑换提交后服务重启，结果待确认。请核对米游社兑换记录，勿直接重复兑换。'; p.finishedAt=this.now() }
+      if(p.cancelRequested && ['queued','preparing','ready'].includes(p.status)){p.status='cancelled';p.message='已取消后续兑换尝试。';p.finishedAt=this.now()}
+      else if (p.status === 'submitting') { p.status='unknown'; p.message='兑换提交后服务重启，结果待确认。请核对米游社兑换记录，勿直接重复兑换。'; p.finishedAt=this.now() }
       else if (p.status === 'preparing' || p.status === 'ready') { p.status='queued';delete p.preparedAt;p.message='服务已恢复，等待执行。' }
+      settleFallback(s.plans,p,this.now())
     } })
   }
 }

@@ -1,7 +1,22 @@
 import crypto from 'node:crypto'
-import { ShopError, requireValue, digest } from './coinShopStore.js'
+import { ACTIVE, ShopError, requireValue, digest } from './coinShopStore.js'
 import { exchangeOutcome, shopTarget } from './coinShopClient.js'
-const ACTIVE=new Set(['queued','preparing','ready','submitting'])
+const PREPARE_MS=15000
+const runnable=p=>!p.heldBy&&!p.cancelRequested&&['queued','preparing','ready'].includes(p.status)
+function fallbackFor(plan,all,now){
+  const conflicts=all.filter(p=>p.accountId===plan.accountId&&p.goodsId===plan.goodsId&&(ACTIVE.has(p.status)||p.status==='unknown'))
+  if(!conflicts.length)return null
+  requireValue(conflicts.every(p=>p.owner===plan.owner),'该米游社账号已有此商品的记录，请在原预约人的商城中处理后再试。')
+  requireValue(!conflicts.some(p=>p.status==='unknown'),'上一次兑换结果待确认。请先在米游社核对，再到「其他记录」标记已核对。')
+  const [next]=conflicts
+  requireValue(conflicts.length===1&&next.mode==='next'&&next.status==='queued'&&!next.attempts&&!next.cancelRequested&&!next.heldBy&&next.at-now>PREPARE_MS,
+    '该商品已有预约正在准备或兑换，请在「预约中」查看进度，勿重复提交。')
+  requireValue(plan.mode==='now','该商品已预约下一批，不需要重复预约。')
+  requireValue(next.fingerprint===plan.fingerprint&&next.price===plan.price&&next.type===plan.type&&next.gameBiz===plan.gameBiz&&
+    next.role?.uid===plan.role?.uid&&next.role?.region===plan.role?.region&&next.addressId===plan.addressId&&next.addressFingerprint===plan.addressFingerprint,
+    '原预约的账号绑定、商品或接收目标与本次不同。如需更换，请先在「预约中」取消原预约。')
+  return next
+}
 const safeAccount = a => ({id:a.id,label:a.label,uids:a.uids})
 const safePlan = p => ({id:p.id,accountId:p.accountId,goodsId:p.goodsId,name:p.name,image:p.image,price:p.price,type:p.type,role:p.role,addressLabel:p.addressLabel,at:p.at,status:p.status,message:p.message,attempts:p.attempts,createdAt:p.createdAt,finishedAt:p.finishedAt,cancelRequested:!!p.cancelRequested})
 export class ShopService {
@@ -54,9 +69,13 @@ export class ShopService {
       const all=Object.values(s.plans)
       const prior=all.find(p=>p.owner===identity.owner&&p.requestId===input.requestId)
       if(prior){requireValue(prior.requestHash===requestHash,'同一确认请求的商品信息不一致，请重新打开详情。');return structuredClone(prior)}
-      requireValue(!all.some(p=>p.accountId===account.id&&p.goodsId===good.id&&(ACTIVE.has(p.status)||p.status==='unknown')),'该账号已有此商品的待执行或待确认记录，请先处理原记录。')
+      const fallback=fallbackFor(plan,all,this.client.time())
       const max=Math.max(1,Math.min(50,Number(this.settings().coin_shop_max_plans)||20))
-      requireValue(all.filter(p=>p.owner===identity.owner&&ACTIVE.has(p.status)).length<max,'预约数量已达上限，请先取消不需要的预约。')
+      if(fallback){
+        // One confirmed unit: claim the future reservation in the same write as the manual order.
+        plan.fallbackId=fallback.id;fallback.heldBy=plan.id;fallback.updatedAt=this.clock()
+        fallback.message='正在尝试立即兑换；若明确未兑换，将保留本预约。'
+      }else requireValue(all.filter(p=>p.owner===identity.owner&&ACTIVE.has(p.status)&&!p.heldBy).length<max,'预约数量已达上限，请先取消不需要的预约。')
       s.plans[plan.id]=plan;return plan
     })
     void this.tick();return safePlan(saved)
@@ -70,7 +89,7 @@ export class ShopService {
     });this.wake(id);this.prepared.delete(id);return safePlan(plan)
   }
   acknowledge(identity,id){this.assertEnabled();identity.assertCurrent?.();return safePlan(this.store.update(id,p=>{requireValue(p.owner===identity.owner,'记录不存在。');requireValue(p.status==='unknown','只有结果待确认的记录需要此操作。');p.status='acknowledged';p.message='用户已在官方兑换记录核对结果，并关闭此记录。';p.finishedAt=this.clock()}))}
-  current(id){const p=this.store.plan(id);return p&&ACTIVE.has(p.status)&&!p.cancelRequested&&!this.stopped&&this.enabled()?p:null}
+  current(id){const p=this.store.plan(id);return p&&ACTIVE.has(p.status)&&!p.heldBy&&!p.cancelRequested&&!this.stopped&&this.enabled()?p:null}
   wake(id){const wait=this.waiters.get(id);if(wait){clearTimeout(wait.timer);this.waiters.delete(id);wait.resolve()}}
   sleep(id,ms){return new Promise(resolve=>{const timer=setTimeout(()=>{this.waiters.delete(id);resolve()},Math.max(0,ms));timer.unref?.();this.waiters.set(id,{timer,resolve})})}
   start(){if(this.timer)return;this.store.recover();this.stopped=false;this.timer=setInterval(()=>void this.tick(),1000);this.timer.unref?.();void this.tick()}
@@ -79,11 +98,11 @@ export class ShopService {
     this.stop();let timer
     try{await Promise.race([Promise.allSettled([...this.jobs]),new Promise(resolve=>{timer=setTimeout(resolve,15000);timer.unref?.()})])}finally{clearTimeout(timer)}
   }
-  nextCheck(plan){return plan.status==='ready'&&this.prepared.has(plan.id)?(this.prepared.get(plan.id).nextCheckAt??plan.at):plan.at-15000}
+  nextCheck(plan){if(plan.mode==='now')return 0;return plan.status==='ready'&&this.prepared.has(plan.id)?(this.prepared.get(plan.id).nextCheckAt??plan.at):plan.at-PREPARE_MS}
   armDeadline(plans){
     if(this.deadlineTimer)clearTimeout(this.deadlineTimer);this.deadlineTimer=null
     if(this.stopped||!this.enabled()||this.running.size>=3)return
-    const pending=plans.filter(p=>['queued','preparing','ready'].includes(p.status)&&!p.cancelRequested&&!this.running.has(p.accountId))
+    const pending=plans.filter(p=>runnable(p)&&!this.running.has(p.accountId))
     if(!pending.length)return
     const due=Math.min(...pending.map(p=>this.nextCheck(p)))
     this.deadlineTimer=setTimeout(()=>{this.deadlineTimer=null;void this.tick()},Math.max(1,Math.min(2147483647,due-this.client.time())))
@@ -94,8 +113,8 @@ export class ShopService {
     let plans
     try{plans=Object.values(this.store.load().plans)}catch{return}
     const now=this.client.time()
-    const eligible=plans.filter(p=>['queued','preparing','ready'].includes(p.status)&&!p.cancelRequested&&this.nextCheck(p)<=now)
-    eligible.sort((a,b)=>Number(b.at<=now)-Number(a.at<=now)||a.at-b.at)
+    const eligible=plans.filter(p=>runnable(p)&&this.nextCheck(p)<=now)
+    eligible.sort((a,b)=>Number(b.mode==='now'||b.at<=now)-Number(a.mode==='now'||a.at<=now)||a.at-b.at)
     for(const p of eligible){
       if(this.running.size>=3)break
       if(this.running.has(p.accountId))continue
@@ -122,7 +141,17 @@ export class ShopService {
     finally{clearTimeout(timer);this.notifying.delete(id)}
   }
   bound(account,plan){requireValue(account.fingerprint===plan.fingerprint,'绑定账号或角色发生变化，请重新预约。','binding')}
-  window(plan){requireValue(this.client.time()>=plan.at,'本批次尚未开放。','early');requireValue(this.client.time()<=plan.at+20000,'本批次兑换窗口已结束，请刷新商品后重新预约。','deadline')}
+  // An immediate confirmation is not an official release timestamp. Date headers from
+  // successive official reads have one-second precision and may move time() backwards.
+  age(plan){return plan.mode==='now'?this.clock()-plan.createdAt:this.client.time()-plan.at}
+  inWindow(plan){
+    const elapsed=this.age(plan)
+    if(plan.mode==='next'&&elapsed<0){
+      const snapshot=this.prepared.get(plan.id);if(snapshot)snapshot.nextCheckAt=plan.at
+      return false
+    }
+    requireValue(elapsed<=20000,'本次兑换窗口已结束，请刷新商品后重试。','deadline');return true
+  }
   sameGood(good,plan,options){this.checkGood(good,options);requireValue(good.price===plan.price&&good.type===plan.type&&good.gameBiz===plan.gameBiz,'商品价格、类型或所属游戏已变化，请重新预约。')}
   async preflight(plan){
     const account=await this.accounts.get(plan.owner,plan.accountId)
@@ -157,7 +186,7 @@ export class ShopService {
     let submitted=false
     try{
       let plan=this.current(id);if(!plan)return
-      if(this.client.time()>plan.at+30000){await this.finish(id,'missed','已错过开放时间超过30秒，请选择下一批重新预约。');return}
+      if(this.age(plan)>30000){await this.finish(id,'missed','已错过开放时间超过30秒，请选择下一批重新预约。');return}
       let prepared=this.prepared.get(id)
       if(!prepared||this.clock()-prepared.checkedAt>30000){
         this.store.update(id,p=>{p.status='preparing';p.message='正在检查账号、商品和兑换目标。'})
@@ -176,8 +205,8 @@ export class ShopService {
       plan=this.current(id);if(!plan)return
       // Check one second before opening and wake again at the opening boundary.
       // Release the worker while waiting; never exchange before plan.at.
-      if(this.client.time()<plan.at){
-        if(plan.mode==='next'&&this.client.time()>=plan.at-1000){
+      if(plan.mode==='next'&&this.client.time()<plan.at){
+        if(this.client.time()>=plan.at-1000){
           prepared.nextCheckAt=plan.at
           this.refreshBeforeOpening(plan,prepared)
         }
@@ -187,7 +216,7 @@ export class ShopService {
       if(plan.attempts>=limit){await this.finish(id,'failed','本次预约已达到尝试次数上限。');return}
       for(let attempt=Number(plan.attempts)||0;attempt<limit;attempt++){
         plan=this.current(id);if(!plan)return
-        this.window(plan)
+        if(!this.inWindow(plan))return
         let account=await this.accounts.get(plan.owner,plan.accountId);this.bound(account,plan)
         // Scheduled POSTs use the validated preflight snapshot, not opening-time GETs.
         // Immediate purchases retain their existing final online checks.
@@ -198,12 +227,14 @@ export class ShopService {
         // and the deadline, cancellation and feature switch are checked synchronously.
         account=await this.accounts.get(plan.owner,plan.accountId);this.bound(account,plan)
         if(!this.current(id))return
-        this.window(plan)
+        if(!this.inWindow(plan))return
+        if(plan.mode==='now')requireValue(latestGood.unlimited||latestGood.stock>0,'当前批次已售罄，请预约下一批。')
         if(latestGood.start>this.client.time())throw new ShopError('官方已调整开始时间，请重新预约。')
         this.store.update(id,p=>{p.status='submitting';p.attempts++;p.submittedAt=this.clock();p.message='已向官方提交兑换，请稍候。'})
         submitted=true
-        const outcome=exchangeOutcome(await this.client.exchange(account,plan,prepared.device));submitted=false
+        const outcome=exchangeOutcome(await this.client.exchange(account,plan,prepared.device))
         if(outcome.status!=='retry'){await this.finish(id,outcome.status,outcome.message);return}
+        submitted=false // Only a definite non-purchase may release the fallback or retry.
         const latest=this.store.plan(id)
         if(latest?.cancelRequested||this.stopped||!this.enabled()){await this.finish(id,'cancelled','已停止后续兑换尝试。');return}
         if(attempt+1>=limit){await this.finish(id,'failed',outcome.message+' 本次尝试已结束。');return}
