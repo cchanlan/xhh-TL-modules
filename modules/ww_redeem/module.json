@@ -1,0 +1,30 @@
+{
+  "id": "ww_redeem",
+  "label": "鸣潮兑换码",
+  "description": "依赖早柚xwuid本人Token；自动获取当前码或手动批量，同次登录间隔5秒。",
+  "coreApi": 2,
+  "dependencies": [
+    "shared_sqlite"
+  ],
+  "entries": [
+    {
+      "path": "apps/wavesRedeem.js",
+      "export": "wavesRedeem"
+    }
+  ],
+  "internal": false,
+  "requiresMiao": false,
+  "sourceFiles": [
+    "apps/wavesRedeem.js",
+    "utils/wavesRedeemAccount.js",
+    "utils/wavesRedeemClient.js",
+    "utils/wavesRedeemCodes.js",
+    "resources/ww_redeem/THIRD-PARTY-NOTICES.txt",
+    "resources/ww_redeem/bin/manifest.json",
+    "resources/ww_redeem/bin/ww-core-linux-arm64",
+    "resources/ww_redeem/bin/ww-core-linux-x64",
+    "resources/ww_redeem/bin/ww-core-windows-x64.exe"
+  ],
+  "minCoreVersion": "2.1.6",
+  "minNodeVersion": "18.17.0"
+}

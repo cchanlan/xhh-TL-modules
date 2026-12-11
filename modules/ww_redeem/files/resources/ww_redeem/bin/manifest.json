@@ -1,0 +1,19 @@
+{
+  "api": 1,
+  "version": "1.0.0",
+  "language": "zh-Hans",
+  "platforms": {
+    "linux-x64": {
+      "file": "ww-core-linux-x64",
+      "sha256": "2b26f401fc33e1d7994667a753540987a4b2b237d53d9e5ab9e963a3c388fc5a"
+    },
+    "linux-arm64": {
+      "file": "ww-core-linux-arm64",
+      "sha256": "0448be036fc4a64ce038b7b9261ea683b3b318f6eabeef7d7913ef0da0a12efc"
+    },
+    "win32-x64": {
+      "file": "ww-core-windows-x64.exe",
+      "sha256": "465216e4673932b2da8eaf86f4bc67c11367c70449c2f18a2dc8dc341b554ab1"
+    }
+  }
+}
