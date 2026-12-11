@@ -2,7 +2,7 @@ import fetch from 'node-fetch'
 
 export const GAMES = {
   gs: { biz: 'hk4e_cn', host: 'https://hk4e-api.mihoyo.com', name: '原神', source: 'genshin', official: '75276539', gid: 2 },
-  sr: { biz: 'hkrpg_cn', host: 'https://public-operation-hkrpg.mihoyo.com', name: '星铁', source: 'hsr', official: '80823548', gid: 6 },
+  sr: { biz: 'hkrpg_cn', host: 'https://hkrpg-api.mihoyo.com', fallbackHosts: ['https://public-operation-hkrpg.mihoyo.com'], name: '星铁', source: 'hsr', official: '80823548', gid: 6 },
   zzz: { biz: 'nap_cn', host: 'https://public-operation-nap.mihoyo.com', name: '绝区零', source: 'zzz', official: '152039148', gid: 8 },
 }
 export const SEEN_TTL = 7 * 24 * 3600
@@ -33,15 +33,33 @@ export function parseCommand(msg) {
   return { game, action: 'redeem', codes }
 }
 // Node >=16，node-fetch v2/v3 通用；不依赖 v2 timeout / 新版 AbortSignal.timeout。
+const requestError = (kind, message, details = {}) => Object.assign(new Error(message), { kind, ...details })
+function retryAfterMs(value) {
+  if (value == null || String(value).trim() === '') return 60000
+  const seconds = Number(value)
+  const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now()
+  return Number.isFinite(delay) && delay > 0 ? Math.min(24 * 3600000, delay) : 60000
+}
 export async function requestJson(url, options = {}) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 20000)
   try {
     const res = await fetch(url, { ...options, signal: controller.signal, redirect: 'error', size: 2 * 1024 * 1024 })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const data = await res.json()
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('接口返回格式异常')
+    if (!res.ok) throw requestError('http', `HTTP ${res.status}`, {
+      status: res.status, retryAfter: res.status === 429 ? retryAfterMs(res.headers?.get?.('retry-after')) : 0,
+    })
+    let data
+    try { data = await res.json() }
+    catch (error) {
+      if (controller.signal.aborted || error.name === 'AbortError') throw error
+      throw requestError('invalid', '接口返回的内容不是有效 JSON')
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw requestError('invalid', '接口返回格式异常')
     return data
+  } catch (error) {
+    if (controller.signal.aborted || error.name === 'AbortError') throw requestError('timeout', '接口请求超时')
+    if (error.kind) throw error
+    throw requestError('network', error.message || '接口连接失败')
   } finally { clearTimeout(timer) }
 }
 function check(data) {
@@ -117,13 +135,52 @@ export async function getRoles(game, ck) {
   if (!Array.isArray(data.data?.list)) throw new Error('绑定角色结构异常')
   return { retcode: 0, roles: data.data.list.filter(r => r.game_biz === GAMES[game].biz && r.game_uid && r.region) }
 }
+// 沿用已验证的网页请求头；主备网关使用同一角色与凭据。
+const webHeaders = ck => ({
+  Cookie: ck,
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36',
+  Referer: 'https://webstatic.mihoyo.com/',
+  Accept: 'application/json, text/plain, */*',
+  'Accept-Language': 'zh-CN,zh;q=0.9',
+})
+
+// 网关冷却在本进程的账号/手动/自动任务间共用，到期后恢复原优先级。
+const gatewayCooldowns = new Map()
+const exchangeHosts = g => [g.host, ...(g.fallbackHosts || [])]
+function gatewayError(failures) {
+  const limited = failures.filter(error => error.status === 429)
+  const kinds = new Set(failures.map(error => error.kind))
+  let message = '兑换网关暂不可用，请稍后再试'
+  if (limited.length === failures.length) message = '兑换网关限流（HTTP 429），请稍后再试'
+  else if (limited.length) message = '兑换网关暂不可用（部分网关限流 HTTP 429），请稍后再试'
+  else if (kinds.size === 1) {
+    if (kinds.has('timeout')) message = '兑换请求超时，请稍后再试'
+    else if (kinds.has('network')) message = '兑换网关连接失败，请稍后再试'
+    else if (kinds.has('invalid')) message = '兑换接口返回异常，请稍后再试'
+    else if (kinds.has('http')) message = `兑换服务暂不可用（HTTP ${failures[0].status}），请稍后再试`
+  }
+  return Object.assign(new Error(message), { code: 'REDEEM_GATEWAY', failures })
+}
 export async function redeemCode(game, role, ck, code) {
   const g = GAMES[game]
   const q = new URLSearchParams({ uid: String(role.game_uid), region: role.region, cdkey: code, game_biz: g.biz, lang: 'zh-cn' })
-  const data = await requestJson(`${g.host}/common/apicdkey/api/webExchangeCdkey?${q}`, {
-    headers: { Cookie: ck, Referer: 'https://webstatic.mihoyo.com/' },
-  })
-  if (typeof data.retcode !== 'number') throw new Error('兑换结果缺少 retcode')
-  globalThis.logger?.info?.(`[xhh-TL][兑换码] ${game}/${role.game_uid}/${code} retcode=${data.retcode} message=${String(data.message || '').slice(0,200)}`)
-  return { retcode: data.retcode, msg: MESSAGES[data.retcode] || '兑换失败，请稍后再试' }
+  const failures = []
+  for (const host of exchangeHosts(g)) {
+    if ((gatewayCooldowns.get(host) || 0) > Date.now()) {
+      failures.push({ kind: 'http', status: 429 })
+      continue
+    }
+    try {
+      const data = await requestJson(`${host}/common/apicdkey/api/webExchangeCdkey?${q}`, { headers: webHeaders(ck) })
+      if (!Number.isFinite(data.retcode)) throw requestError('invalid', '兑换结果缺少数值 retcode')
+      // 数值业务结果即本次兑换的结论，成功、已用及登录异常都不能再换网关重兑。
+      globalThis.logger?.info?.(`[xhh-TL][兑换码] ${game}/${role.game_uid}/${code} @${host} retcode=${data.retcode} message=${String(data.message || '').slice(0,200)}`)
+      return { retcode: data.retcode, msg: MESSAGES[data.retcode] || '兑换失败，请稍后再试' }
+    } catch (error) {
+      if (error.status === 429) gatewayCooldowns.set(host, Date.now() + error.retryAfter)
+      failures.push({ kind: error.kind || 'network', status: error.status })
+      globalThis.logger?.warn?.(`[xhh-TL][兑换码] ${game} ${host} 不可用：${error.message}`)
+    }
+  }
+  throw gatewayError(failures)
 }

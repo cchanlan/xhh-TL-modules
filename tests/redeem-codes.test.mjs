@@ -85,7 +85,7 @@ test('无效或已用码继续兑换后续码', async () => {
   assert.match(h.replies[1], /无效的兑换码/)
   assert.match(h.replies[1], /已被使用/)
 })
-for (const code of [-2016,-1035,-1071]) test('冷却或登录安全异常停止本批 '+code, async () => {
+for (const code of [-1035,-1071]) test('冷却或登录安全异常停止本批 '+code, async () => {
   const h=harness([code])
   await new h.api.redeemCodes().handle(h.event('#使用兑换码 '+sample.join('\n')))
   assert.equal(h.requests.filter(x=>x.url.searchParams.has('cdkey')).length,1)
@@ -94,4 +94,19 @@ for (const game of ['gs','sr','zzz']) test('官方请求URL无损传递中文 '+
   const h=harness()
   await h.api.redeemCode(game, {game_uid:'100000001',region:'test'},'fixture',sample[0])
   assert.equal(h.requests[0].url.searchParams.get('cdkey'),sample[0])
+})
+
+test('兑换冷却等足6.5秒原码重试一次，成功后继续剩余码', async () => {
+  const h=harness([-2016,0,0,0])
+  await new h.api.redeemCodes().handle(h.event('#使用兑换码 '+sample.join('\n')))
+  assert.deepEqual(h.requests.filter(x=>x.url.searchParams.has('cdkey')).map(x=>x.url.searchParams.get('cdkey')), [sample[0],...sample])
+  assert.deepEqual(h.waits,[6500,6500,6500])
+  assert.match(h.replies.at(-1),/兑换成功/)
+})
+test('重试后仍冷却则停止，不继续循环或兑换后续码', async () => {
+  const h=harness([-2016,-2016,0])
+  await new h.api.redeemCodes().handle(h.event('#使用兑换码 '+sample.join('\n')))
+  assert.equal(h.requests.filter(x=>x.url.searchParams.has('cdkey')).length,2)
+  assert.deepEqual(h.waits,[6500])
+  assert.match(h.replies.at(-1),/兑换冷却中/)
 })

@@ -100,7 +100,9 @@ export class redeemCodes extends plugin {
         for (const code of codes) {
           const stateKey = `${SEEN}:${game}:${uid}:${code}`
           const raw = await redis.get(stateKey)
-          const state = raw ? JSON.parse(raw) : {}
+          const saved = raw ? JSON.parse(raw) : {}
+          // 旧版把纯网络故障记为 retcode=null；这些次数不应永久拦住自动重试。
+          const state = saved.retcode === null && !saved.done ? { ...saved, attempts: 0 } : saved
           if (!subscription || (!state.done && (state.attempts || 0) < 3)) pending.push({ code, stateKey, state })
         }
         if (!pending.length) continue
@@ -128,19 +130,25 @@ export class redeemCodes extends plugin {
         for (const { code, stateKey, state } of pending) {
           if (!isModuleEnabled('redeem')) break
           if (subscription && (!taskIsCurrent() || await redis.hGet(SUBS, subscription.key) !== subscription.raw)) break
-          // 跨消息、跨自动/手动请求也共享冷却，不只在一批内部 sleep。
+          // 跨消息、跨自动/手动请求共享间隔；-2016只在等足间隔后原码重试一次。
           const nextKey = `${SEEN}:next:${game}:${uid}`
-          const wait = Math.min(6500, Math.max(0, Number(await redis.get(nextKey) || 0) - Date.now()))
-          if (wait) await sleep(wait)
-          if (await redis.get(lockKey) !== token || !isModuleEnabled('redeem')) break
-          if (subscription && (!taskIsCurrent() || await redis.hGet(SUBS, subscription.key) !== subscription.raw)) break
           let result
-          try { result = await redeemCode(game, role, credentials.ck, code) }
-          catch (err) {
-            logger.warn(`[xhh-TL][兑换码] ${game}/${uid}/${code} 请求失败: ${err.message}`)
-            result = { retcode: null, msg: '兑换失败，请稍后再试' }
+          for (let retry = 0; retry < 2; retry++) {
+            const wait = Math.min(6500, Math.max(0, Number(await redis.get(nextKey) || 0) - Date.now()))
+            if (wait) await sleep(wait)
+            if (await redis.get(lockKey) !== token || !isModuleEnabled('redeem')) return results
+            if (subscription && (!taskIsCurrent() || await redis.hGet(SUBS, subscription.key) !== subscription.raw)) return results
+            try { result = await redeemCode(game, role, credentials.ck, code) }
+            catch (error) {
+              logger.warn(`[xhh-TL][兑换码] ${game}/${uid}/${code} 请求失败: ${error.message}`)
+              const message = error.code === 'REDEEM_GATEWAY' ? error.message : '兑换请求未完成，请稍后再试'
+              results.push(`${uid} · ${code}：${message}；本批兑换已暂停，避免重复请求`)
+              // 网关故障不代表兑换码的业务失败，也不消耗自动三轮尝试。
+              return results
+            }
+            await redis.set(nextKey, String(Date.now() + 6500), { EX: 30 })
+            if (result.retcode !== -2016) break
           }
-          await redis.set(nextKey, String(Date.now() + 6500), { EX: 30 })
           await redis.set(stateKey, JSON.stringify({ done: TERMINAL.has(result.retcode), attempts: (state.attempts || 0) + 1, retcode: result.retcode }), { EX: SEEN_TTL })
           results.push(`${uid} · ${code}：${result.msg}`)
           if ([-1071, -1033, -1035, -100, -2016].includes(result.retcode)) break
