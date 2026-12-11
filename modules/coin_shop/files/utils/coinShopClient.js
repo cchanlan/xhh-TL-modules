@@ -55,7 +55,15 @@ export class ShopClient {
     requireValue(Array.isArray(d.list),'商品列表读取失败。','api')
     return {goods:d.list.map(shopGood),total:number(d.total),page,games:Array.isArray(d.games)?d.games:[],now:this.time()}
   }
-  async detail(account,id) { requireValue(/^\d{1,32}$/.test(id),'商品编号不正确。');return shopGood(await this.read('/mall/v1/web/goods/detail',{app_id:1,point_sn:'myb',goods_id:id},account)) }
+  async detail(account,id,{requireQuota=false}={}) {
+    requireValue(/^\d{1,32}$/.test(id),'商品编号不正确。')
+    const raw=await this.read('/mall/v1/web/goods/detail',{app_id:1,point_sn:'myb',goods_id:id},account)
+    if(requireQuota){
+      const count=v=>validCode(v)&&Number.isSafeInteger(Number(v))&&Number(v)>=0
+      requireValue(String(raw.goods_id)===String(id)&&count(raw.account_cycle_limit)&&count(raw.account_exchange_num),'无法确认本批的官方兑换次数，本次未提交兑换。','quota_data')
+    }
+    return shopGood(raw)
+  }
   async roles(account,biz) {
     requireValue(biz!=='bbs_cn'&&/^[a-z0-9_]{1,40}$/.test(biz),'此商品暂不支持角色选择。')
     const d=await this.read('/binding/api/getUserGameRolesByCookie',{game_biz:biz},account)

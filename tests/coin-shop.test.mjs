@@ -29,7 +29,7 @@ test('损坏记录失败关闭，不能静默重置并重复兑换',t=>{const x=
 test('越权账号或角色不能创建兑换',async t=>{const x=setup(t);await assert.rejects(x.service.create(identity,{...x.input,accountId:'9999'}));await assert.rejects(x.service.create(identity,{...x.input,role:{uid:'9999',region:'cn_gf01'}}));assert.equal(x.calls(),0);assert.equal(x.store.plans(identity.owner).length,0)})
 test('未确认扣币、前端伪造价格、余额不足均零提交',async t=>{const x=setup(t);await assert.rejects(x.service.create(identity,{...x.input,confirm:false}));await assert.rejects(x.service.create(identity,{...x.input,price:1}));x.client.points=async()=>1;await assert.rejects(x.service.create(identity,x.input));assert.equal(x.calls(),0)})
 test('商品未开放不能立即兑，可按官方时间预约',async t=>{const x=setup(t);x.goods.stock=0;await assert.rejects(x.service.create(identity,x.input));const p=await x.service.create(identity,{...x.input,mode:'next'});assert.equal(p.at,x.goods.nextTime);assert.equal(p.status,'queued');assert.equal(x.calls(),0)})
-test('商品限购、下架、结束均禁止预约',async t=>{for(const [key,value]of[['exchanged',1],['status','offline'],['end',1]]){const x=setup(t);x.goods[key]=value;await assert.rejects(x.service.create(identity,x.input));assert.equal(x.calls(),0)}})
+test('商品限购、下架、结束均禁止立即兑换',async t=>{for(const [key,value]of[['exchanged',1],['status','offline'],['end',1]]){const x=setup(t);x.goods[key]=value;await assert.rejects(x.service.create(identity,x.input));assert.equal(x.calls(),0)}})
 test('同账号同商品并发预约只有一条成功',async t=>{const x=setup(t);const r=await Promise.allSettled([x.service.create(identity,x.input),x.service.create(identity,{...x.input,requestId:crypto.randomUUID()})]);assert.equal(r.filter(i=>i.status==='fulfilled').length,1);assert.equal(x.store.plans(identity.owner).length,1)})
 test('取消或其他用户操作不会触发兑换',async t=>{const x=setup(t),p=await x.service.create(identity,x.input);assert.throws(()=>x.service.cancel({owner:'other'},p.id));x.service.cancel(identity,p.id);await x.service.run(p.id);assert.equal(x.calls(),0);assert.equal(x.store.plan(p.id).status,'cancelled')})
 test('创建后解除绑定或角色变动，在执行前停止',async t=>{for(const replacement of[null,{...account,fingerprint:'changed'}]){const x=setup(t),p=await x.service.create(identity,x.input);x.setLive(replacement);await x.service.run(p.id);assert.equal(x.calls(),0);assert.equal(x.store.plan(p.id).status,'failed')}})
@@ -192,8 +192,8 @@ test('预约已准备但超过20秒窗口不能再提交',async t=>{
  x.setNow(p.at-15000);await x.service.run(p.id);x.setNow(p.at+20001);await x.service.run(p.id)
  assert.equal(x.calls(),0);assert.equal(x.store.plan(p.id).status,'failed')
 })
-test('等待开放不放宽价格、限购、有效期校验或立即兑换',async t=>{
- for(const [key,value]of [['price',1900],['exchanged',1],['end',1]]){
+test('等待开放不放宽价格、有效期校验或立即兑换',async t=>{
+ for(const [key,value]of [['price',1900],['end',1]]){
   const x=setup(t),p=await x.service.create(identity,{...x.input,mode:'next'})
   x.goods.status='offline';x.goods[key]=value;x.setNow(p.at-15000);await x.service.run(p.id)
   assert.equal(x.store.plan(p.id).status,'failed');assert.equal(x.calls(),0)
@@ -360,4 +360,56 @@ test('预约最终检查遇校时回拨时等待原开放时刻，不提前提�
  const get=x.accounts.get;let once=true;x.accounts.get=async(...args)=>{if(once){once=false;x.setNow(next.at-400)}return get(...args)}
  x.setNow(next.at);await x.service.run(next.id);assert.equal(x.store.plan(next.id).status,'ready');assert.equal(x.calls(),0)
  x.setNow(next.at);await x.service.run(next.id);assert.equal(x.store.plan(next.id).status,'succeeded');assert.equal(x.calls(),1)
+})
+
+test('本期次数已用完仍可登记下一批；立即兑换不放行，无下批时不建预约',async t=>{
+ const x=setup(t);const old=await x.service.create(identity,x.input);await x.service.run(old.id);x.goods.exchanged=1
+ const now={...x.input,requestId:crypto.randomUUID()};await assert.rejects(x.service.create(identity,now),/上限/)
+ const at=x.goods.nextTime;x.goods.nextTime=0;await assert.rejects(reserveNext(x),/下一批/);x.goods.nextTime=x.goods.end;await assert.rejects(reserveNext(x),/有效期/)
+ x.goods.nextTime=at;const p=await reserveNext(x);assert.equal(p.status,'queued');assert.equal(p.at,at);assert.match(p.message,/开放时/)
+ assert.equal(x.store.plan(old.id).status,'succeeded');assert.equal(x.store.plan(p.id).attempts,0);assert.equal(x.calls(),1)
+ await assert.rejects(reserveNext(x),/已预约/)
+})
+test('满额预约跨重启并在开放后读取官方次数；仍满额零提交，确认有额度才兑换',async t=>{
+ for(const reset of [false,true]){
+  const x=setup(t);x.goods.exchanged=1;const p=await reserveNext(x);x.store.recover();const service=new ShopService({store:new ShopStore(x.store.file,x.now),accounts:x.accounts,client:x.client,clock:x.now})
+  const detail=x.client.detail,checks=[];x.client.detail=async(...args)=>{if(args[2]?.requireQuota)checks.push(x.now());return detail(...args)}
+  x.setNow(p.at-15000);await service.run(p.id);assert.equal(x.store.plan(p.id).status,'ready')
+  x.setNow(p.at-1000);await service.run(p.id);await Promise.allSettled([...service.jobs]);assert.deepEqual(checks,[]);assert.equal(x.calls(),0)
+  if(reset)x.goods.exchanged=0;x.setNow(p.at);await service.run(p.id);await service.run(p.id)
+  assert.deepEqual(checks,[p.at]);assert.equal(x.calls(),Number(reset));assert.equal(x.store.plan(p.id).attempts,Number(reset));assert.equal(x.store.plan(p.id).status,reset?'succeeded':'failed');if(!reset)assert.match(x.store.plan(p.id).message,/次数|上限/)
+ }
+})
+test('预检或前一秒才发现限购也要等开批再核对，不把旧额度当新额度',async t=>{
+ for(const observed of ['preflight','last-second']){
+  const x=setup(t),p=await reserveNext(x);if(observed==='preflight')x.goods.exchanged=1
+  x.setNow(p.at-15000);await x.service.run(p.id);x.goods.exchanged=observed==='last-second'?1:0
+  x.setNow(p.at-1000);await x.service.run(p.id);await Promise.allSettled([...x.service.jobs]);assert.equal(x.store.plan(p.id).status,'ready')
+  x.goods.exchanged=1;let reads=0;const detail=x.client.detail;x.client.detail=async(...args)=>{if(args[2]?.requireQuota)reads++;return detail(...args)}
+  x.setNow(p.at);await x.service.run(p.id);assert.equal(reads,1);assert.equal(x.calls(),0);assert.equal(x.store.plan(p.id).status,'failed')
+ }
+})
+test('开批复核失败、期间取消、解绑或超时均零提交',async t=>{
+ for(const event of ['network','cancel','unbind','deadline','price']){
+  const x=setup(t);x.goods.exchanged=1;const p=await reserveNext(x);x.setNow(p.at-15000);await x.service.run(p.id)
+  const get=x.client.detail;let queries=0;x.client.detail=async(...args)=>{if(args[2]?.requireQuota){queries++;if(event==='network')throw new ShopError('无法核对次数','network');if(event==='cancel')x.service.cancel(identity,p.id);if(event==='unbind')x.setLive(null);if(event==='deadline')x.setNow(p.at+20001);if(event==='price')x.goods.price++}return get(...args)}
+  x.goods.exchanged=0;x.setNow(p.at);await x.service.run(p.id);assert.equal(queries,1);assert.equal(x.calls(),0);assert.equal(x.store.plan(p.id).status,event==='cancel'?'cancelled':'failed')
+ }
+})
+test('开批额度必须来自同一商品的完整官方计数，不把缺失或异常值当成零',async()=>{
+ const raw={goods_id:'123',price:1800,account_cycle_limit:1,account_exchange_num:0};let body={...raw}
+ const client=new ShopClient({request:async()=>({ok:true,status:200,json:async()=>({retcode:0,data:body})})})
+ for(const patch of [{account_cycle_limit:null},{account_exchange_num:undefined},{account_exchange_num:''},{account_exchange_num:false},{account_exchange_num:-1},{goods_id:'124'}]){
+  body={...raw,...patch};await assert.rejects(client.detail(account,'123',{requireQuota:true}),/核对|确认/)
+ }
+ for(const limit of [1,'1',0]){body={...raw,account_cycle_limit:limit,account_exchange_num:'0'};const g=await client.detail(account,'123',{requireQuota:true});assert.equal(g.exchanged,0);assert.equal(g.limit,Number(limit))}
+})
+
+test('迟到的开批前限购快照不能覆盖开批复核或导致二次提交',async t=>{
+ const x=setup(t);x.goods.exchanged=1;const p=await reserveNext(x);x.setNow(p.at-15000);await x.service.run(p.id)
+ let releaseOld,releaseNew;const original=x.client.detail,blocked=()=>new Promise(r=>releaseOld=r)
+ x.client.detail=async(...args)=>{const value=await original(...args);if(args[2]?.requireQuota)await new Promise(r=>releaseNew=r);else await blocked();return value}
+ x.setNow(p.at-1000);await x.service.run(p.id);await until(()=>Boolean(releaseOld));x.goods.exchanged=0
+ x.setNow(p.at);const running=x.service.run(p.id);await until(()=>Boolean(releaseNew));releaseOld();await Promise.allSettled([...x.service.jobs]);assert.equal(x.calls(),0)
+ releaseNew();await running;await x.service.run(p.id);assert.equal(x.store.plan(p.id).status,'succeeded');assert.equal(x.calls(),1)
 })

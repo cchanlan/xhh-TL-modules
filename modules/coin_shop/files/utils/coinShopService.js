@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { ACTIVE, ShopError, requireValue, digest } from './coinShopStore.js'
 import { exchangeOutcome, shopTarget } from './coinShopClient.js'
 const PREPARE_MS=15000
+const quotaFull=good=>Boolean(good.limit)&&!(good.exchanged<good.limit)
 const runnable=p=>!p.heldBy&&!p.cancelRequested&&['queued','preparing','ready'].includes(p.status)
 function fallbackFor(plan,all,now){
   const conflicts=all.filter(p=>p.accountId===plan.accountId&&p.goodsId===plan.goodsId&&(ACTIVE.has(p.status)||p.status==='unknown'))
@@ -40,10 +41,10 @@ export class ShopService {
     const role=(await this.client.roles(account,good.gameBiz)).find(r=>r.uid===String(input.role?.uid)&&r.region===input.role?.region)
     requireValue(role,'请选择当前米游社账号自己的游戏角色。');return {role}
   }
-  checkGood(good,{waitForOpening=false}={}){
+  checkGood(good,{waitForOpening=false,deferQuota=false}={}){
     requireValue(waitForOpening||good.status==='online','商品当前未开放兑换，请稍后刷新。','availability')
     requireValue(!good.end||good.end>this.client.time(),'商品兑换已结束。')
-    requireValue(!good.limit||good.exchanged<good.limit,'该账号已达到此商品的兑换次数上限。')
+    requireValue(deferQuota||!quotaFull(good),'该账号已达到此商品的兑换次数上限。','quota')
     requireValue([1,2].includes(good.type),'此商品类型暂不支持，请在官方商城兑换。')
   }
   async create(identity,input){
@@ -55,7 +56,7 @@ export class ShopService {
     requireValue(input?.confirm===true,'请先确认使用本账号米游币兑换一件商品。')
     requireValue(['now','next'].includes(input.mode),'请选择立即兑换或预约下一批。')
     const account=await this.account(identity,input.accountId), good=await this.client.detail(account,String(input.goodsId))
-    this.checkGood(good);requireValue(input.price===good.price,'商品价格已变化，请刷新详情后重新确认。')
+    this.checkGood(good,{deferQuota:input.mode==='next'});requireValue(input.price===good.price,'商品价格已变化，请刷新详情后重新确认。')
     const [target,points]=await Promise.all([this.validateTarget(account,good,input),this.client.points(account)])
     requireValue(points>=good.price,'米游币余额不足。')
     const now=this.client.time();let at=now
@@ -65,6 +66,9 @@ export class ShopService {
     const latest=await this.accounts.get(identity.owner,account.id);requireValue(latest.fingerprint===account.fingerprint,'绑定发生变化，请刷新后重试。','binding')
     this.assertEnabled();identity.assertCurrent?.()
     const plan={id:crypto.randomUUID(),requestId:input.requestId,requestHash,owner:identity.owner,user:identity.user,bot:identity.bot,accountId:account.id,fingerprint:account.fingerprint,goodsId:good.id,name:good.name,image:good.image,price:good.price,type:good.type,gameBiz:good.gameBiz,...target,at,createdAt:this.clock(),updatedAt:this.clock(),status:'queued',message:input.mode==='now'?'正在准备兑换。':'已预约，开放前会自动检查账号和余额。',attempts:0,mode:input.mode,notification:'pending'}
+    if(plan.mode==='next'&&quotaFull(good)){
+      plan.recheckQuota=true;plan.message='已预约下一批。当前次数已用完，开放时将重新核对；若仍无额度，不会提交兑换。'
+    }
     const saved=this.store.change(s=>{
       const all=Object.values(s.plans)
       const prior=all.find(p=>p.owner===identity.owner&&p.requestId===input.requestId)
@@ -156,8 +160,8 @@ export class ShopService {
   async preflight(plan){
     const account=await this.accounts.get(plan.owner,plan.accountId)
     requireValue(account.fingerprint===plan.fingerprint,'绑定账号或角色已变化，请重新预约。','binding')
-    const good=await this.client.detail(account,plan.goodsId);this.checkGood(good,{waitForOpening:plan.mode==='next'&&!plan.attempts})
-    requireValue(good.price===plan.price&&good.type===plan.type&&good.gameBiz===plan.gameBiz,'商品价格、类型或所属游戏已变化，请重新预约。')
+    const scheduled=plan.mode==='next'&&!plan.attempts,good=await this.client.detail(account,plan.goodsId)
+    this.sameGood(good,plan,{waitForOpening:scheduled,deferQuota:scheduled})
     if(plan.type===1)requireValue(plan.addressFingerprint,'请重新选择并确认本预约的收货地址。')
     await this.validateTarget(account,good,plan)
     requireValue(await this.client.points(account)>=plan.price,'米游币余额不足，本次预约已停止。')
@@ -166,17 +170,21 @@ export class ShopService {
   }
   refreshBeforeOpening(plan,prepared){
     // The last-second refresh must not hold the account worker past opening.
+    const usable=()=>this.prepared.get(plan.id)===prepared&&!prepared.openingQuotaStarted&&this.current(plan.id)?.attempts===0
     const job=(async()=>{
       try{
         const account=await this.accounts.get(plan.owner,plan.accountId);this.bound(account,plan)
         const good=await this.client.detail(account,plan.goodsId)
-        this.sameGood(good,plan,{waitForOpening:true});await this.validateTarget(account,good,plan)
-        if(this.current(plan.id)&&this.prepared.get(plan.id)===prepared)prepared.good=good
+        if(!usable())return
+        this.sameGood(good,plan,{waitForOpening:true,deferQuota:true})
+        // Latch a full quota before another async read. A newer batch must confirm it cleared.
+        if(quotaFull(good)&&!prepared.recheckQuota){prepared.recheckQuota=true;this.store.update(plan.id,p=>{p.recheckQuota=true})}
+        await this.validateTarget(account,good,plan)
+        if(usable())prepared.good=good
       }catch(error){
-        if(this.stopped||this.prepared.get(plan.id)!==prepared)return
-        const current=this.current(plan.id)
-        // Once a POST is in flight its response owns the result; never overwrite it.
-        if(current&&!current.attempts&&error instanceof ShopError&&!['network','availability'].includes(error.code))
+        // A pre-opening response cannot overwrite the opening read or an in-flight POST.
+        if(!usable())return
+        if(error instanceof ShopError&&!['network','availability'].includes(error.code))
           await this.finish(plan.id,error.code==='verification'?'verification':error.code==='limited'?'limited':'failed',error.message)
       }
     })().catch(()=>globalThis.logger?.error?.('[小火花][商城] 开抢前刷新失败。')).finally(()=>this.jobs.delete(job))
@@ -195,12 +203,13 @@ export class ShopService {
         const good=prepared.good
         if(plan.mode==='next'&&this.client.time()<plan.at&&good.nextTime>plan.at+1000&&good.nextTime>this.client.time()){
           requireValue(!good.end||good.nextTime<good.end,'官方已取消本商品后续批次。')
-          this.store.update(id,p=>{p.at=good.nextTime;p.status='queued';p.message='官方已调整开放时间，预约已同步至下一批。';delete p.preparedAt});this.prepared.delete(id);return
+          this.store.update(id,p=>{p.at=good.nextTime;if(quotaFull(good))p.recheckQuota=true;p.status='queued';p.message='官方已调整开放时间，预约已同步至下一批。';delete p.preparedAt});this.prepared.delete(id);return
         }
         // Keep validated goods and device data briefly, never a cookie.
         prepared={good:prepared.good,device:prepared.device,checkedAt:prepared.checkedAt,nextCheckAt:plan.mode==='next'?plan.at-1000:plan.at}
+        prepared.recheckQuota=plan.mode==='next'&&(plan.recheckQuota===true||quotaFull(prepared.good))
         this.prepared.set(id,prepared)
-        this.store.update(id,p=>{p.status='ready';p.preparedAt=this.clock();p.message='检查完成，等待开放。'})
+        this.store.update(id,p=>{if(prepared.recheckQuota)p.recheckQuota=true;p.status='ready';p.preparedAt=this.clock();p.message=prepared.recheckQuota?'检查完成，开放时将核对本批兑换次数。':'检查完成，等待开放。'})
       }
       plan=this.current(id);if(!plan)return
       // Check one second before opening and wake again at the opening boundary.
@@ -218,17 +227,31 @@ export class ShopService {
         plan=this.current(id);if(!plan)return
         if(!this.inWindow(plan))return
         let account=await this.accounts.get(plan.owner,plan.accountId);this.bound(account,plan)
-        // Scheduled POSTs use the validated preflight snapshot, not opening-time GETs.
-        // Immediate purchases retain their existing final online checks.
-        const latestGood=plan.mode==='next'?prepared.good:await this.client.detail(account,plan.goodsId)
-        this.sameGood(latestGood,plan,{waitForOpening:plan.mode==='next'})
-        if(plan.mode!=='next')await this.validateTarget(account,latestGood,plan)
+        let latestGood
+        if(plan.mode!=='next'){
+          latestGood=await this.client.detail(account,plan.goodsId);this.sameGood(latestGood,plan)
+          await this.validateTarget(account,latestGood,plan)
+        }
         // These guards must follow the last network await. Bindings are read afresh,
         // and the deadline, cancellation and feature switch are checked synchronously.
         account=await this.accounts.get(plan.owner,plan.accountId);this.bound(account,plan)
         if(!this.current(id))return
         if(!this.inWindow(plan))return
-        if(plan.mode==='now')requireValue(latestGood.unlimited||latestGood.stock>0,'当前批次已售罄，请预约下一批。')
+        if(plan.mode==='next'){
+          // Only an order that saw an exhausted quota needs an opening-time request.
+          // Inspect the latch after the last binding read, not before a concurrent refresh.
+          if(prepared.recheckQuota&&!prepared.openingQuotaVerified){
+            prepared.openingQuotaStarted=true
+            const fresh=await this.client.detail(account,plan.goodsId,{requireQuota:true})
+            if(!this.current(id)||!this.inWindow(plan))return
+            this.sameGood(fresh,plan,{waitForOpening:true}) // strict quota, never assume restocking resets it
+            await this.validateTarget(account,fresh,plan)
+            account=await this.accounts.get(plan.owner,plan.accountId);this.bound(account,plan)
+            if(!this.current(id)||!this.inWindow(plan))return
+            prepared.good=fresh;prepared.openingQuotaVerified=true
+          }
+          latestGood=prepared.good;this.sameGood(latestGood,plan,{waitForOpening:true})
+        }else requireValue(latestGood.unlimited||latestGood.stock>0,'当前批次已售罄，请预约下一批。')
         if(latestGood.start>this.client.time())throw new ShopError('官方已调整开始时间，请重新预约。')
         this.store.update(id,p=>{p.status='submitting';p.attempts++;p.submittedAt=this.clock();p.message='已向官方提交兑换，请稍候。'})
         submitted=true
@@ -253,6 +276,7 @@ export class ShopService {
         this.store.update(id,row=>{row.status=prepared?'ready':'queued';row.message='等待官方开放兑换，正在重新确认商品状态。'})
         return
       }
+      if(!submitted&&error.code==='quota'&&p?.mode==='next'&&!p.attempts&&this.current(id)){await this.finish(id,'failed','本批开放时官方兑换次数仍已用完，本次未提交兑换。');return}
       if(p&&ACTIVE.has(p.status))await this.finish(id,submitted||error.code==='unknown'?'unknown':error.code==='verification'?'verification':error.code==='limited'?'limited':'failed',error instanceof ShopError?error.message:'兑换暂时无法完成，请稍后重试。')
     }
   }
