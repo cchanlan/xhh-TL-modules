@@ -1,0 +1,107 @@
+import plugin from '../../../lib/plugins/plugin.js'
+import { config } from '../utils/pluginConfig.js'
+import { guardModule } from '../utils/modules.js'
+import { renderTpl } from '../utils/render.js'
+import { getWikiIndex, getWikiPage, refreshWikiIndex } from '../utils/gsWikiClient.js'
+import { resolveWikiName, wikiCategory, parseWikiCommand, wikiMessageText } from '../utils/gsWikiNames.js'
+import { normalizeWikiPage } from '../utils/gsWikiView.js'
+import { enrichWikiAssets } from '../utils/gsWikiAssets.js'
+import { paginateWiki } from '../utils/gsWikiPagination.js'
+
+const active = new Set()
+let refreshing
+export class gsWiki extends plugin {
+  constructor() {
+    const priority = Number(config().gs_wiki_priority)
+    super({ name: '小火花原神图鉴', dsc: 'nanoka 原神图鉴', event: 'message',
+      priority: Number.isFinite(priority) ? priority : 9,
+      rule: [
+        { reg: '^#(?:小火花|xhh)图鉴更新$', fnc: 'refresh', permission: 'master' },
+        { reg: '^#(?:小火花|xhh|原神)图鉴目录$', fnc: 'catalog' },
+        { reg: '^#[^\r\n]{1,120}$', fnc: 'query' },
+      ] })
+  }
+  async refresh(e) {
+    if (!e.isMaster) return false
+    if (refreshing) { await e.reply('图鉴目录正在更新，请稍后查看'); return true }
+    await e.reply('正在更新原神图鉴目录')
+    refreshing = refreshWikiIndex()
+    try {
+      const index = await refreshing
+      await e.reply(`原神图鉴目录已更新，共${index.entries.length}个词条`)
+    } catch (error) {
+      globalThis.logger?.error?.('[小火花图鉴] 更新失败', error)
+      await e.reply('图鉴目录更新失败，请稍后重试')
+    } finally { refreshing = null }
+    return true
+  }
+  async catalog(e) {
+    try {
+      const index = await getWikiIndex()
+      await e.reply(['原神图鉴目录 · nanoka', '含未实装词条，测试数据可能调整', ...index.categories.filter(row => row.id !== '25').map(row => `${row.name}：${row.count}`),
+        '发送 #苍耀、#火神专武、#绝缘套 查询', '同名时发送 #原神图鉴 分类 名称',
+        '查看完整内容：#原神图鉴 名称 详情', '查看指定章节：#原神图鉴 名称 章节 章节名'].join('\n'))
+    } catch (error) {
+      globalThis.logger?.error?.('[小火花图鉴] 目录失败', error)
+      await e.reply('图鉴目录暂时不可用，请稍后重试')
+    }
+    return true
+  }
+  async query(e) {
+    const command = parseWikiCommand(wikiMessageText(e))
+    if (!command) return false
+    let index, matches
+    try {
+      index = await getWikiIndex()
+      matches = command.explicit && /^(?:[a-z]+-)?\d+$/.test(command.query)
+        ? index.entries.filter(row => row.id === command.query || row.gameId === command.query)
+        : await resolveWikiName(index, command.query)
+      if (!matches.length) {
+        const parts = command.query.match(/^(\S+)\s+(.+)$/)
+        if (parts) matches = await resolveWikiName(index, parts[2], parts[1])
+      }
+    } catch (error) {
+      globalThis.logger?.error?.('[小火花图鉴] 名称查询失败', error)
+      if (!command.explicit) return false
+      await e.reply('图鉴暂时不可用，请稍后重试')
+      return true
+    }
+    if (matches.some(entry => entry.categories.includes('25'))) return false
+    matches = matches.filter(entry => !entry.categories.includes('25'))
+    if (!matches.length) {
+      if (!command.explicit) return false
+      await e.reply('未找到该图鉴，请发送 #原神图鉴目录 查看分类')
+      return true
+    }
+    if (matches.length > 1) {
+      await e.reply(['找到同名图鉴，请带分类查询：', ...matches.map(row => `${row.name}（${wikiCategory(index, row)}）→ #原神图鉴 ${row.id}`)].join('\n'))
+      return true
+    }
+    const key = `${e.self_id || ''}:${e.group_id || e.user_id}:${matches[0].id}`
+    if (active.has(key)) return true
+    if (active.size >= 2) { await e.reply('图鉴正在出图，请稍后再试'); return true }
+    active.add(key)
+    try {
+      const page = await getWikiPage(matches[0].id)
+      const view = normalizeWikiPage(page, { detail: command.detail, section: command.section, category: wikiCategory(index, matches[0]) })
+      if (command.section && !view.availableSections.includes(command.section)) {
+        await e.reply(`可查看的章节：\n${view.availableSections.join('\n')}\n发送 #原神图鉴 ${matches[0].name} 章节 章节名`)
+        return true
+      }
+      await enrichWikiAssets(view)
+      const pages = paginateWiki(view)
+      if (command.pageNumber > pages.length) { await e.reply(`该图鉴共${pages.length}页，请重新选择页码`); return true }
+      const data = pages[command.pageNumber - 1]
+      data.nextCommand = `#原神图鉴 ${command.query}${command.section ? ' 章节 ' + command.section : command.detail ? ' 详情' : ''} 第${Math.min(command.pageNumber + 1, pages.length)}页`
+      const buffer = await renderTpl(e, { tpl: 'gs_wiki/gs_wiki', data, saveId: `wiki-${page.id}-${data.pageNumber}`, reply: false, rem: true })
+      if (!buffer) throw new Error('Wiki render failed')
+      await e.reply(segment.image(buffer))
+      if (pages.length > 1) await e.reply(`第${command.pageNumber}/${pages.length}页${command.pageNumber < pages.length ? '，继续查看：' + data.nextCommand : ''}`)
+    } catch (error) {
+      globalThis.logger?.error?.('[小火花图鉴] 查询出图失败', error)
+      await e.reply('图鉴出图失败，请稍后重试')
+    } finally { active.delete(key) }
+    return true
+  }
+}
+guardModule(gsWiki, 'gs_wiki', ['query', 'catalog', 'refresh'])
