@@ -1,0 +1,22 @@
+{
+  "id": "sr_wiki",
+  "label": "星铁图鉴",
+  "description": "查询光锥、隧洞遗器、位面饰品与物品。按需下载，缓存可在其他设置手动清理。",
+  "coreApi": 2,
+  "dependencies": [],
+  "entries": [{ "path": "apps/srWiki.js", "export": "srWiki" }],
+  "internal": false,
+  "requiresMiao": false,
+  "sourceFiles": [
+    "apps/srWiki.js",
+    "utils/srWikiClient.js",
+    "utils/srWikiNames.js",
+    "utils/srWikiAliases.js",
+    "utils/srWikiView.js",
+    "utils/srWikiCache.js",
+    "resources/sr_wiki/sr_wiki.html",
+    "resources/sr_wiki/index.json"
+  ],
+  "minCoreVersion": "2.1.6",
+  "minNodeVersion": "18.17.0"
+}
