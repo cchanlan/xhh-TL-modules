@@ -36,6 +36,47 @@ function renderDetail(){const {good,points,roles,addresses,targetType}=state.det
  const actions=el('div','detail-actions'),immediate=el('button','primary','立即兑换'),reserve=el('button','secondary','预约下一批');const can=()=>checkbox.checked&&select.value!==''&&points>=good.price;const update=()=>{immediate.disabled=!can()||!available(good);reserve.disabled=!can()||!nextAt(good)};checkbox.addEventListener('change',update);select.addEventListener('change',update);update();immediate.addEventListener('click',()=>submit('now'));reserve.addEventListener('click',()=>submit('next'));actions.append(immediate,reserve);body.append(actions,el('p','detail-hint','预约到点后会有限次数尝试。遇到验证码、请求限制或提交结果不明会停止；可在“我的预约”查看结果。'))
  async function submit(mode){const snapshot=state.detail;if(!snapshot||snapshot.account!==state.account)return;const selected=targets[Number(select.value)];if(!selected||!checkbox.checked)return;actions.classList.add('busy');try{await api('plans',{body:{requestId:snapshot.requests[mode],accountId:snapshot.account,goodsId:good.id,price:good.price,mode,confirm:true,...(isAccount?{}:good.type===1?{addressId:selected.id}:{role:selected})}});$('detail').close();toast(mode==='now'?'已提交兑换准备，请查看记录。':'已预约，到点后小火花会尝试兑换。');state.planView='active';setView('plans');await loadPlans()}catch(e){toast(e.message);actions.classList.remove('busy')}}}
 function setView(view){state.view=view;$('goods-section').hidden=view!=='goods';$('plans-section').hidden=view!=='plans';$('goods-tab').classList.toggle('selected',view==='goods');$('plans-tab').classList.toggle('selected',view==='plans');if(view==='plans')void loadPlans()}
-async function boot(){try{const ticket=new URLSearchParams(location.hash.slice(1)).get('ticket');if(ticket){history.replaceState(null,'',location.pathname);await api('login',{body:{ticket}})}const me=await api('me');state.csrf=me.csrf;state.accounts=me.accounts;state.plans=me.plans;state.account=me.accounts[0]?.id||'';if(!state.account){$('login-needed').hidden=false;throw new Error('未找到当前绑定的完整 CK，请 #扫码登录 后重新打开。')}$('account').replaceChildren(...me.accounts.map(a=>new Option(a.label+' · UID '+a.uids[0].uid,a.id)));$('content').hidden=false;$('logout').hidden=false;await Promise.all([loadGoods(),balance(),loadPlans()])}catch(e){$('login-needed').hidden=false;error(e.message)}}
+$('copy-confirm').onclick=async()=>{
+  const command=$('confirm-command')
+  try{
+    await navigator.clipboard.writeText(command.textContent)
+    toast('已复制，请回到原群发送')
+  }catch{
+    const range=document.createRange(),selection=window.getSelection()
+    range.selectNodeContents(command);selection.removeAllRanges();selection.addRange(range)
+    let copied=false
+    try{copied=document.execCommand?.('copy')}catch{}
+    toast(copied?'已复制，请回到原群发送':'请手动复制选中的指令')
+  }
+}
+async function confirmInGroup(ticket){
+  let checking=false
+  try{
+    while(true){
+      const result=await api('group',{body:{ticket,checking}})
+      if(!result.code)return
+      $('confirm-command').textContent='#商城确认 '+result.code
+      $('group-login').hidden=false
+      checking=true
+      await new Promise(resolve=>setTimeout(resolve,2000))
+      if(document.hidden)await new Promise(resolve=>document.addEventListener('visibilitychange',resolve,{once:true}))
+    }
+  }finally{$('group-login').hidden=true}
+}
+// 聊天客户端复用同一网页时，仅片段变化不会重新初始化页面。
+window.addEventListener('hashchange',()=>{
+  const hash=new URLSearchParams(location.hash.slice(1))
+  if(hash.has('group')||hash.has('ticket'))location.reload()
+})
+async function boot(){try{
+  const hash=new URLSearchParams(location.hash.slice(1)),ticket=hash.get('ticket'),group=hash.get('group')
+  if(group){
+    await confirmInGroup(group)
+    history.replaceState(null,'',location.pathname)
+  }else if(ticket){
+    history.replaceState(null,'',location.pathname)
+    await api('login',{body:{ticket}})
+  }
+  const me=await api('me');state.csrf=me.csrf;state.accounts=me.accounts;state.plans=me.plans;state.account=me.accounts[0]?.id||'';if(!state.account){$('login-needed').hidden=false;throw new Error('未找到当前绑定的完整 CK，请 #扫码登录 后重新打开。')}$('account').replaceChildren(...me.accounts.map(a=>new Option(a.label+' · UID '+a.uids[0].uid,a.id)));$('content').hidden=false;$('logout').hidden=false;await Promise.all([loadGoods(),balance(),loadPlans()])}catch(e){$('login-needed').hidden=false;error(e.message)}}
 for(const view of ['active','succeeded','history'])$('plans-'+view).addEventListener('click',()=>setPlanView(view));
 $('account').addEventListener('change',()=>{state.account=$('account').value;state.page=1;state.game='';$('detail').close();state.detail=null;Promise.all([loadGoods(),balance(),loadPlans()])});$('goods-tab').onclick=()=>setView('goods');$('plans-tab').onclick=()=>setView('plans');$('refresh').onclick=()=>Promise.all([loadGoods(),balance()]);$('refresh-plans').onclick=loadPlans;$('previous').onclick=()=>{if(state.page>1){state.page--;loadGoods()}};$('next').onclick=()=>{state.page++;loadGoods()};$('close-detail').onclick=()=>$('detail').close();$('logout').onclick=async()=>{try{await api('logout',{body:{}});location.reload()}catch(e){toast(e.message)}};setInterval(()=>{if(state.account&&state.view==='plans'&&!document.hidden)void loadPlans()},5000);void boot()

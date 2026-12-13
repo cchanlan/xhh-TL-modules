@@ -1,7 +1,7 @@
 {
   "id": "coin_shop",
   "label": "米游币商城",
-  "description": "私聊打开个人商城，浏览商品、兑换与预约到点尝试。",
+  "description": "优先私发商城链接，私聊失败时在原群确认登录。支持浏览、兑换和预约。",
   "coreApi": 2,
   "dependencies": [
     "shared_account"
@@ -24,6 +24,7 @@
     "utils/coinShopAccounts.js",
     "utils/coinShopBinding.js",
     "utils/coinShopClient.js",
+    "utils/coinShopDelivery.js",
     "utils/coinShopRuntime.js",
     "utils/coinShopService.js",
     "utils/coinShopStore.js",

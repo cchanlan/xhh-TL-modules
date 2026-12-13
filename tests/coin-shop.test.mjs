@@ -10,6 +10,7 @@ import {ShopStore,ShopError,csrfFor} from '../modules/coin_shop/files/utils/coin
 import {ShopService} from '../modules/coin_shop/files/utils/coinShopService.js'
 import {ShopClient,shopGood,exchangeOutcome} from '../modules/coin_shop/files/utils/coinShopClient.js'
 import {selectShopAccounts} from '../modules/coin_shop/files/utils/coinShopBinding.js'
+import {deliverPrivate,privateSender} from '../modules/coin_shop/files/utils/coinShopDelivery.js'
 import {shopHandler} from '../modules/coin_shop/files/utils/coinShopWeb.js'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 const identity={owner:'owner-a',user:'1001',bot:'2001'}
@@ -412,4 +413,90 @@ test('迟到的开批前限购快照不能覆盖开批复核或导致二次提�
  x.setNow(p.at-1000);await x.service.run(p.id);await until(()=>Boolean(releaseOld));x.goods.exchanged=0
  x.setNow(p.at);const running=x.service.run(p.id);await until(()=>Boolean(releaseNew));releaseOld();await Promise.allSettled([...x.service.jobs]);assert.equal(x.calls(),0)
  releaseNew();await running;await x.service.run(p.id);assert.equal(x.store.plan(p.id).status,'succeeded');assert.equal(x.calls(),1)
+})
+
+test('JiuLi / TRSS 私发时保留平台 ID，并接受同一适配器返回的本地 ID',async()=>{
+  for(const [uid,native] of [['42:abc','abc'],['42\uf03aabc','abc'],['ko_001','001'],['wx_abc','abc'],['tg_31','31'],['dc_9007199254740993','9007199254740993'],['9007199254740993','9007199254740993'],[123,123]]){
+    const calls=[],bot={pickFriend:id=>{calls.push(id);return {user_id:native,sendMsg:msg=>({message_id:[msg],error:[]})}}}
+    assert.equal(await deliverPrivate(privateSender({self_id:42,user_id:uid,bot}),'ok'),'sent')
+    assert.deepEqual(calls,[uid])
+  }
+  assert.equal(privateSender({self_id:42,user_id:10,friend:{user_id:11,sendMsg(){}}}),null)
+  assert.equal(privateSender({self_id:42,user_id:10,friend:{self_id:43,user_id:10,sendMsg(){}}}),null)
+  for(const key of ['sendPrivateMsg','send_private_msg','sendFriendMsg']){
+    const got=[],bot={[key](id,msg){got.push([id,msg]);return true}}
+    assert.equal(await deliverPrivate(privateSender({self_id:42,originalUserId:10,user_id:11,bot}),'hi'),'sent')
+    assert.deepEqual(got,[[10,'hi']])
+  }
+})
+
+test('QQBot 多段回执、OPQ、Milky、Satori 与网络超时区分成功、明确拒绝和未确认',async()=>{
+  for(const receipt of [{message_id:['msg'],error:[Error('first failed')]},{CgiBaseResponse:{Ret:0}},{retcode:0,data:{message_seq:1}},[{id:'123'}],{ok:true}]){
+    assert.equal(await deliverPrivate(()=>receipt,'msg'),'sent')
+  }
+  for(const receipt of [false,{message_id:[],error:[Error('拒绝')]},{status:'failed'},{retcode:100},{CgiBaseResponse:{Ret:1}}]){
+    assert.equal(await deliverPrivate(()=>receipt,'msg'),'failed')
+  }
+  for(const receipt of [undefined,null,{},[],{message_id:[],error:[]},{message_id:[],error:[Error('请求超时')]}]){
+    assert.equal(await deliverPrivate(()=>receipt,'msg'),'unknown')
+  }
+  assert.equal(await deliverPrivate(null,'msg'),'failed')
+  assert.equal(await deliverPrivate(()=>Promise.reject(Error('ETIMEDOUT')),'msg'),'unknown')
+  assert.equal(await deliverPrivate(()=>new Promise(()=>{}),'msg',5),'unknown')
+})
+
+test('私聊失败换发独立群链接，仅同人同群同机器人确认的浏览器可进，重启后仍有效',t=>{
+  const {store,now}=setup(t),sender={...identity,group:'5001'},direct=store.issue(identity)
+  const ticket=store.groupFallback(direct,identity,sender.group)
+  assert.ok(ticket&&ticket!==direct)
+  assert.throws(()=>store.login(direct));assert.throws(()=>store.login(ticket))
+  const other=store.groupLogin(ticket),mine=store.groupLogin(ticket)
+  assert.notEqual(other.code,mine.code);assert.match(mine.code,/^\d{6}$/)
+  assert.equal(store.groupLogin(ticket,mine.proof).code,mine.code)
+  for(const change of [{user:'1002'},{owner:'owner-b'},{bot:'2002'},{group:'5002'},{group:undefined}]){
+    assert.throws(()=>store.confirmGroup({...sender,...change},mine.code))
+  }
+  assert.equal(Object.keys(store.load().sessions).length,0)
+  store.confirmGroup(sender,mine.code)
+  const restart=new ShopStore(store.file,now)
+  assert.throws(()=>restart.confirmGroup(sender,other.code))
+  assert.throws(()=>restart.groupLogin(ticket,other.proof))
+  assert.throws(()=>restart.groupLogin(ticket,mine.code))
+  const result=restart.groupLogin(ticket,mine.proof)
+  assert.equal(restart.session(result.token).owner,sender.owner)
+  assert.throws(()=>restart.groupLogin(ticket,mine.proof))
+  for(const value of [ticket,mine.proof,result.token])assert.ok(!fs.readFileSync(store.file,'utf8').includes(value))
+})
+
+test('延迟失败回执不撤销新链接，已登录本人免确认，过期和已消费的链接不能再换发',t=>{
+  const x=setup(t),{store}=x,old=store.issue(identity),fresh=store.issue(identity)
+  assert.equal(store.groupFallback(old,identity,'g'),null)
+  const existing=store.login(fresh)
+  assert.equal(store.groupFallback(fresh,identity,'g'),null)
+  const raw=store.issue(identity),ticket=store.groupFallback(raw,identity,'g')
+  assert.deepEqual(store.groupLogin(ticket,undefined,existing.token),{ready:true})
+  assert.throws(()=>store.groupLogin(ticket))
+  const next=store.groupFallback(store.issue(identity),identity,'g'),check=store.groupLogin(next)
+  x.setNow(x.now()+600001)
+  assert.throws(()=>store.confirmGroup({...identity,group:'g'},check.code))
+  assert.throws(()=>store.groupLogin(next,check.proof))
+})
+
+test('群聊确认前只返回指令，确认后仍检查当前账号绑定',async t=>{
+  const x=setup(t),sender={...identity,group:'5001'},ticket=x.store.groupFallback(x.store.issue(identity),identity,sender.group)
+  const handle=shopHandler({service:x.service,store:x.store,assets:root})
+  async function post(cookie='',checking=false){
+    const r=res()
+    await handle(req('POST','/api/group',{headers:{origin:'https://shop.test','content-type':'application/json',cookie},body:{ticket,checking}}),r)
+    return r
+  }
+  const start=await post(),set=start.headers['Set-Cookie'],cookie=set.split(';')[0]
+  assert.deepEqual(Object.keys(start.body.data),['code'])
+  assert.match(set,/^xhh_shop_confirm_.*HttpOnly; SameSite=Strict/)
+  assert.equal((await post(cookie,true)).body.data.code,start.body.data.code)
+  x.store.confirmGroup(sender,start.body.data.code)
+  x.setLive(null)
+  const final=await post(cookie,true)
+  assert.equal(final.statusCode,401);assert.equal(final.headers['Set-Cookie'],undefined)
+  assert.equal(Object.keys(x.store.load().sessions).length,0);assert.equal(x.calls(),0)
 })
