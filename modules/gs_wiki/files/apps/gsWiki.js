@@ -3,11 +3,13 @@ import { config } from '../utils/pluginConfig.js'
 import { guardModule } from '../utils/modules.js'
 import { renderTpl } from '../utils/render.js'
 import { getWikiIndex, getWikiPage, refreshWikiIndex } from '../utils/gsWikiClient.js'
-import { resolveWikiName, wikiCategory, parseWikiCommand, wikiMessageText } from '../utils/gsWikiNames.js'
+import { resolveWikiName, wikiCategory, parseWikiCommand } from '../utils/gsWikiNames.js'
 import { normalizeWikiPage } from '../utils/gsWikiView.js'
 import { enrichWikiAssets } from '../utils/gsWikiAssets.js'
 import { paginateWiki } from '../utils/gsWikiPagination.js'
 
+// 部分宿主不公开规则表，仍保留已知同名指令的保护。
+const loader = await import('../../../lib/plugins/loader.js').then(m => m.default).catch(() => null)
 const active = new Set()
 let refreshing
 export class gsWiki extends plugin {
@@ -39,7 +41,8 @@ export class gsWiki extends plugin {
     try {
       const index = await getWikiIndex()
       await e.reply(['原神图鉴目录 · nanoka', '含未实装词条，测试数据可能调整', ...index.categories.filter(row => row.id !== '25').map(row => `${row.name}：${row.count}`),
-        '发送 #苍耀、#火神专武、#绝缘套 查询', '同名时发送 #原神图鉴 分类 名称',
+        '发送 #苍耀、#火神专武、#绝缘套 查询',
+        '查物品请发 #原石图鉴、#尘歌壶图鉴、#精准计算图鉴', '同名时发送 #原神图鉴 分类 名称',
         '查看完整内容：#原神图鉴 名称 详情', '查看指定章节：#原神图鉴 名称 章节 章节名'].join('\n'))
     } catch (error) {
       globalThis.logger?.error?.('[小火花图鉴] 目录失败', error)
@@ -48,17 +51,22 @@ export class gsWiki extends plugin {
     return true
   }
   async query(e) {
-    const command = parseWikiCommand(wikiMessageText(e))
+    const command = parseWikiCommand(e.msg, loader?.priority)
     if (!command) return false
     let index, matches
     try {
       index = await getWikiIndex()
-      matches = command.explicit && /^(?:[a-z]+-)?\d+$/.test(command.query)
-        ? index.entries.filter(row => row.id === command.query || row.gameId === command.query)
-        : await resolveWikiName(index, command.query)
-      if (!matches.length) {
-        const parts = command.query.match(/^(\S+)\s+(.+)$/)
-        if (parts) matches = await resolveWikiName(index, parts[2], parts[1])
+      // “莉奈娅的博物图鉴”等正式名称自带“图鉴”，优先查全名，再按指令后缀解析。
+      for (const name of [command.fullName, command.query]) {
+        if (!name) continue
+        matches = command.explicit && /^(?:[a-z]+-)?\d+$/.test(name)
+          ? index.entries.filter(row => row.id === name || row.gameId === name)
+          : await resolveWikiName(index, name)
+        if (!matches.length) {
+          const parts = name.match(/^(\S+)\s+(.+)$/)
+          if (parts) matches = await resolveWikiName(index, parts[2], parts[1])
+        }
+        if (matches.length) { command.query = name; break }
       }
     } catch (error) {
       globalThis.logger?.error?.('[小火花图鉴] 名称查询失败', error)

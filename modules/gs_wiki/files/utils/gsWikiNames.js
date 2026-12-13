@@ -390,13 +390,37 @@ export function wikiCategory(index, entry) {
   return entry.categories.map(id => index.categories.find(row => row.id === id)?.name).filter(Boolean).join(' / ')
 }
 
-export function parseWikiCommand(message) {
+// 仅检查 genshin 已注册的消息规则。喵喵的武器规则也匹配所有“图鉴”后缀，不能用它判重。
+function matchesGenshin(text, priority) {
+  if (!Array.isArray(priority)) return false
+  for (const entry of priority) {
+    const app = entry?.plugin
+    if (!Array.isArray(app?.rule)) continue
+    const key = String(entry?.key || app.__key || '').replace(/\\/g, '/')
+    if (!/^(?:\.?\/?plugins\/)?genshin(?:\/|$)/i.test(key)) continue
+    if (app?.event && !/^message(?:\.|$)/.test(app.event)) continue
+    for (const { reg } of app.rule) {
+      if (reg instanceof RegExp) {
+        // 不改变宿主规则的 lastIndex。
+        const pattern = reg.global || reg.sticky ? new RegExp(reg) : reg
+        if (pattern.test(text)) return true
+      } else if (typeof reg === 'string' && reg) {
+        try { if (new RegExp(reg).test(text)) return true } catch { /* 跳过未编译的无效规则 */ }
+      }
+    }
+  }
+  return false
+}
+
+export function parseWikiCommand(message, priority) {
   const text = String(message || '').trim()
   if (!text.startsWith('#') || /^#(?:原神|小火花|xhh)图鉴(?:帮助|目录|更新)$/.test(text)) return null
+  // accept 已认领角色时保留改写后的指令，不再从 original_msg 抢回同名物品。
+  if (/^#(?:角色详情\d*|喵喵角色WIKI|喵喵角色卡片)$/.test(text)) return null
+  if (matchesGenshin(text, priority)) return null
   let query = text.slice(1).trim(), explicit = false
   const prefix = query.match(/^(?:小火花|xhh)图鉴\s*/i) || query.match(/^原神图鉴\s*/)
   if (prefix) { explicit = true; query = query.slice(prefix[0].length) }
-  if (/图鉴$/.test(query)) { explicit = true; query = query.slice(0, -2).trim() }
   if (!query || query.length > 120) return null
   let pageNumber = 1
   const pageSuffix = query.match(/\s+第([1-9]\d{0,3})页$/)
@@ -408,14 +432,9 @@ export function parseWikiCommand(message) {
     detail = true
     if (suffix[1].startsWith('章节')) section = suffix[1].slice(2).trim()
   }
-  return { query, explicit, detail, section, pageNumber }
-}
-
-export function wikiMessageText(event) {
-  const current = String(event?.msg || '')
-  if (!/^#角色详情(?:\d+)?$/.test(current)) return current
-  if (typeof event.original_msg === 'string' && event.original_msg.trim()) return event.original_msg
-  if (typeof event.raw_message === 'string' && event.raw_message.trim()) return event.raw_message
-  if (Array.isArray(event.message)) return event.message.filter(item => item.type === 'text').map(item => item.text ?? item.data?.text ?? '').join('')
-  return current
+  const fullName = query.endsWith('图鉴') ? query : ''
+  if (fullName) { explicit = true; query = query.slice(0, -2).trim() }
+  // 兼容没有公开规则表的宿主，也覆盖图鉴会忽略空格的名称写法。
+  if (!query || (!explicit && /^(?:原石|尘歌壶|精准计算)$/.test(norm(query)))) return null
+  return { query, fullName, explicit, detail, section, pageNumber }
 }
