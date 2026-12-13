@@ -1,13 +1,12 @@
 import fs from 'node:fs/promises'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { cacheEpoch, cacheName, readCache, writeCache } from './gsWikiCache.js'
 import fetch from 'node-fetch'
 
-const root = fileURLToPath(new URL('../data/gs-wiki/nanoka/', import.meta.url))
+const bundledIndex = new URL('../resources/gs_wiki/index.json', import.meta.url)
 const resourceBase = 'https://api.gitcode.com/api/v5/repos/ccxhan/xhh-genshin-wiki-assets/raw/'
 export const wikiAssetBase = resourceBase + 'assets/gi/'
 const pending = new Map()
-let indexPromise, refreshPromise
+let indexPromise, refreshPromise, epoch, retryAfter = 0
 export const wikiSources = [
   { kind: 'weapon', category: '5', name: '武器', list: 'weapon.json', page: 'weapon' },
   { kind: 'artifact', category: '218', name: '圣遗物', list: 'artifact.json', page: 'artifact' },
@@ -39,13 +38,6 @@ export async function wikiRequest(route) {
     return data
   } finally { clearTimeout(timer) }
 }
-async function writeJson(file, data) {
-  await fs.mkdir(path.dirname(file), { recursive: true })
-  const tmp = file + '.' + process.pid + '.tmp'
-  await fs.writeFile(tmp, JSON.stringify(data))
-  await fs.rename(tmp, file)
-}
-async function readJson(file) { try { return JSON.parse(await fs.readFile(file, 'utf8')) } catch (error) { if (error.code !== 'ENOENT') globalThis.logger?.warn?.('[小火花图鉴] 缓存读取失败', error.message); return null } }
 function validIndex(index) {
   return index?.schema === 2 && index.source === 'nanoka' && validVersion(index.latest) && validVersion(index.live) && index.entries?.length && index.categories?.length
 }
@@ -56,65 +48,64 @@ export function refreshWikiIndex() {
     if (!validIndex(index)) throw new Error('Invalid resource repository index')
     index.resourceRepository = 'gitcode'
     index.repositoryFetchedAt = Date.now()
-    await writeJson(path.join(root, 'index.json'), index)
+    await writeCache('xhh-index.json', index)
+    epoch = cacheEpoch()
+    retryAfter = 0
     indexPromise = Promise.resolve(index)
     return index
   })().finally(() => { refreshPromise = null })
   return refreshPromise
 }
-export function getWikiIndex() {
-  if (!indexPromise) indexPromise = (async () => {
-    let cachedIndex = null
-    for (const file of [path.join(root, 'index.json'), fileURLToPath(new URL('../resources/gs_wiki/index.json', import.meta.url))]) {
-      const index = await readJson(file)
-      if (!validIndex(index)) continue
-      cachedIndex ||= index
-      if (file === path.join(root, 'index.json') && index.resourceRepository === 'gitcode' && index.repositoryFetchedAt > Date.now() - 86400000) {
-        return index
-      }
-    }
-    try { return await refreshWikiIndex() }
-    catch (error) {
-      if (cachedIndex) {
-        globalThis.logger?.warn?.('[小火花图鉴] GitCode 资源库暂不可用，使用本地索引', error.message)
-        return cachedIndex
-      }
-      throw error
-    }
-  })().catch(error => { indexPromise = null; throw error })
-  return indexPromise
+// 短指令先查本地，只有确认是图鉴查询才需要联网。
+export async function getWikiIndex(localOnly = false) {
+  if (!indexPromise || epoch !== cacheEpoch()) {
+    epoch = cacheEpoch()
+    retryAfter = 0
+    indexPromise = (async () => {
+      const saved = await readCache('xhh-index.json')
+      if (validIndex(saved)) return saved
+      const bundled = JSON.parse(await fs.readFile(bundledIndex, 'utf8'))
+      if (!validIndex(bundled)) throw new Error('Invalid bundled wiki index')
+      return bundled
+    })().catch(error => { indexPromise = null; throw error })
+  }
+  const index = await indexPromise
+  if (localOnly || index.repositoryFetchedAt || Date.now() < retryAfter) return index
+  try { return await refreshWikiIndex() }
+  catch (error) {
+    retryAfter = Date.now() + 60000
+    globalThis.logger?.warn?.('[小火花图鉴] 目录暂不可用，使用内置索引', error.message)
+    return index
+  }
 }
-async function versionFile(version, file) {
+
+async function versionFile(version, file, revision) {
   const key = version + '/' + file
-  if (pending.has(key)) return pending.get(key)
+  const target = cacheName('field', [revision, key], 'json')
+  if (pending.has(target)) return pending.get(target)
   const task = (async () => {
-    const target = path.join(root, 'fields', key)
-    const cached = await readJson(target)
-    if (cached?.source === 'gitcode' && cached.savedAt > Date.now() - 86400000 && object(cached.data)) return cached.data
-    try {
-      const data = await wikiRequest('gi/' + key)
-      await writeJson(target, { savedAt: Date.now(), source: 'gitcode', data })
-      return data
-    } catch (error) {
-      if (object(cached?.data)) { globalThis.logger?.warn?.('[小火花图鉴] GitCode 资料获取失败，使用已存字段', error.message); return cached.data }
-      throw error
-    }
-  })().finally(() => pending.delete(key))
-  pending.set(key, task)
+    const cached = await readCache(target)
+    if (object(cached?.data) && cached.source === 'gitcode') return cached.data
+    const data = await wikiRequest('gi/' + key)
+    await writeCache(target, { source: 'gitcode', data })
+    return data
+  })().finally(() => pending.delete(target))
+  pending.set(target, task)
   return task
 }
-export async function getWikiPage(id) {
-  const index = await getWikiIndex()
+export async function getWikiPage(id, index) {
+  index ||= await getWikiIndex()
   const entry = index.entries.find(row => row.id === String(id))
   if (!entry) throw new Error('Unknown nanoka entry')
   const source = wikiSources.find(row => row.kind === entry.kind)
   if (!source || !/^\d+$/.test(entry.gameId) || !validVersion(entry.version)) throw new Error('Invalid nanoka entry')
+  const load = file => versionFile(entry.version, file, index.updatedAt)
   let data
-  if (source.all) data = (await versionFile(entry.version, source.all))[entry.gameId]
-  else data = await versionFile(entry.version, 'zh/' + (source.detail || source.kind) + '/' + entry.gameId + '.json')
+  if (source.all) data = (await load(source.all))[entry.gameId]
+  else data = await load('zh/' + (source.detail || source.kind) + '/' + entry.gameId + '.json')
   if (!object(data)) throw new Error('nanoka detail unavailable: ' + entry.id)
   let items = {}
-  if (['weapon', 'monster', 'furniture', 'suite'].includes(entry.kind) && !entry.skin) items = await versionFile(entry.version, 'zh/item_all.json')
+  if (['weapon', 'monster', 'furniture', 'suite'].includes(entry.kind) && !entry.skin) items = await load('zh/item_all.json')
   if (entry.kind === 'suite') {
     items = { ...items }
     for (const row of index.entries.filter(row => row.kind === 'furniture')) items[row.gameId] = { name: row.name, icon: row.raw.icon }
@@ -127,7 +118,7 @@ export async function getWikiPage(id) {
   if (entry.kind === 'gcg') {
     for (const row of index.entries.filter(row => row.kind === 'gcg')) references['A' + row.gameId] = row.name
     for (const [prefix, file] of [['K', 'keyword'], ['C', 'card'], ['S', 'skill']]) {
-      const values = await versionFile(entry.version, 'zh/gcg/' + file + '.json')
+      const values = await load('zh/gcg/' + file + '.json')
       for (const [id, row] of Object.entries(values)) if (row.name) references[prefix + id] = row.name
     }
   }

@@ -6,6 +6,7 @@ const plugins = fileURLToPath(new URL('../../', import.meta.url))
 const norm = value => String(value || '').normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '')
 const categoryAliases = { 怪物: '敌人', 材料: '背包', 家具: '洞天', 圣遗物套装: '圣遗物', 卡牌: '七圣召唤' }
 const characters = {
+  安娜丝塔夏: ['女皇', '冰之女皇', '冰神', '冰皇', '蜜雪冰皇', 'Anastasya'], 达妮卡: ['女仆长', 'Danica'],
   纳西妲: ['草神', '小草神'], 雷电将军: ['雷神', '雷电影', '影'], 钟离: ['岩神', '帝君'], 温迪: ['风神'],
   芙宁娜: ['水神', '芙芙'], 玛薇卡: ['火神'], 那维莱特: ['水龙王', '那维'], 枫原万叶: ['万叶'],
   神里绫华: ['绫华', '神里'], 神里绫人: ['绫人'], 珊瑚宫心海: ['心海'], 阿蕾奇诺: ['仆人'],
@@ -329,7 +330,7 @@ async function buildResolver(index) {
   }
   const addGroup = (group, category) => {
     for (const [name, values] of Object.entries(group || {})) {
-      const matches = entries.filter(entry => norm(entry.name) === norm(name) && entry.categories.includes(category))
+      const matches = [...(canonical.get(norm(name))?.values() || [])].filter(entry => entry.categories.includes(category))
       for (const entry of matches) {
         const list = Array.isArray(values) ? values : String(values).split(/[,，、]/)
         for (const alias of list) {
@@ -436,5 +437,7 @@ export function parseWikiCommand(message, priority) {
   if (fullName) { explicit = true; query = query.slice(0, -2).trim() }
   // 兼容没有公开规则表的宿主，也覆盖图鉴会忽略空格的名称写法。
   if (!query || (!explicit && /^(?:原石|尘歌壶|精准计算)$/.test(norm(query)))) return null
-  return { query, fullName, explicit, detail, section, pageNumber }
+  // @ 机器人时宿主也可能补 #。单凭末尾“图鉴”不能认定用户在发指令。
+  const reportMiss = Boolean(prefix && /\s$/.test(prefix[0]) && !/[，。！？,!?]/.test(query))
+  return { query, fullName, explicit, reportMiss, detail, section, pageNumber }
 }

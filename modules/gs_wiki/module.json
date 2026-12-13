@@ -20,7 +20,8 @@
     "utils/gsWikiPagination.js",
     "resources/gs_wiki/gs_wiki.html",
     "resources/gs_wiki/index.json",
-    "utils/gsWikiAssets.js"
+    "utils/gsWikiAssets.js",
+    "utils/gsWikiCache.js"
   ],
   "minCoreVersion": "2.1.6",
   "minNodeVersion": "18.17.0"
