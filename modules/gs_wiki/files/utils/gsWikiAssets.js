@@ -66,7 +66,6 @@ export async function enrichWikiAssets(page, revision) {
     if (local) { weapon.art = local; weapon.artIsIcon = false }
     else add(weapon, 'art')
     for (const group of weapon.materialGroups) {
-      add(group, 'icon')
       for (const tier of group.tierIcons) add(tier, 'url')
     }
   } else if (page.layout === 'artifact') {

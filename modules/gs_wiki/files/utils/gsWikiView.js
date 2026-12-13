@@ -3,7 +3,7 @@ import { wikiImage } from './gsWikiClient.js'
 const TYPES = { WEAPON_SWORD_ONE_HAND: '单手剑', WEAPON_CLAYMORE: '双手剑', WEAPON_POLE: '长柄武器', WEAPON_BOW: '弓', WEAPON_CATALYST: '法器' }
 const PROPS = { atk: '基础攻击力', fight_prop_base_attack: '基础攻击力', fight_prop_attack_percent: '攻击力', fight_prop_hp_percent: '生命值', fight_prop_defense_percent: '防御力', fight_prop_critical: '暴击率', fight_prop_critical_hurt: '暴击伤害', fight_prop_charge_efficiency: '元素充能效率', fight_prop_element_mastery: '元素精通', fight_prop_physical_add_hurt: '物理伤害加成' }
 const SLOTS = { equip_bracer: '生之花', equip_necklace: '死之羽', equip_shoes: '时之沙', equip_ring: '空之杯', equip_dress: '理之冠' }
-const WEEKDAYS = { 1: '周一四日', 2: '周二五日', 3: '周三六日' }
+const WEEKDAYS = { 1: '周一、四、日', 2: '周二、五、日', 3: '周三、六、日' }
 const array = value => Array.isArray(value) ? value : []
 export function wikiText(value) {
   if (Array.isArray(value)) return value.map(wikiText).filter(Boolean).join(' / ')
@@ -53,7 +53,7 @@ function commonSuffix(list) {
   return rev(commonPrefix(list.map(rev))).replace(/^[的·\s]+/, '')
 }
 function seriesTitle(names) {
-  const pre = commonPrefix(names)
+  const pre = commonPrefix(names).replace(/的一$/, '')
   if (pre.length >= 2) return pre + '系列'
   const suf = commonSuffix(names)
   if (suf.length >= 2) return suf + '系列'
@@ -107,16 +107,13 @@ function buildMaterialGroups(rawMaterials, items) {
   }
   return [...buckets.entries()].sort((a, b) => a[0] - b[0]).map(([gi, map]) => {
     const list = [...map.values()].sort((a, b) => a.rank - b.rank || a.id - b.id)
-    const top = list[list.length - 1] || {}
     const weekNum = list.find(x => x.week)?.week || 0
     const weekday = WEEKDAYS[weekNum] || ''
     const dropSrc = list.flatMap(x => x.jumps)[0] || (gi === 0 ? '武器突破秘境' : '世界探索获取')
     return {
       title: seriesTitle(list.map(x => x.name)),
-      icon: top.url || '',
       weekday,
       source: dropSrc,
-      counts: list.map(x => x.count).join('/'),
       tierIcons: list.map(x => ({ url: x.url, name: x.name, count: x.count }))
     }
   })
@@ -143,7 +140,6 @@ function weapon(page, view) {
   const stats = weaponStats(data, level, stage)
   view.stars = Number(data.rarity || page.entry.raw.rank) || 0
   const type = TYPES[data.weapon_type || page.entry.raw.type] || '武器'
-  const effects = refinements.merged ? [refinements.merged] : []
   const gachaArt = wikiImage(String(data.icon || '').replace('EquipIcon', 'Gacha_EquipIcon').replace(/_\{0\}/g, ''))
   const levels = [1, 20, 40, 50, 60, 70, 80, 90].filter(n => n <= level)
   const growth = []
@@ -164,22 +160,15 @@ function weapon(page, view) {
   view.weaponOverview = {
     art: gachaArt || view.hero,
     artIsIcon: !gachaArt || gachaArt === view.hero,
-    artLabel: '',
     type,
     level: page.entry.skin ? '武器外观' : level + '级',
     stats,
     effectName: refinements.rows[0]?.name || '',
-    effects,
-    effectSegments: effects.map(highlightSegments),
-    refinementLabel: refinements.rows.length > 1 ? '精炼 1 / 2 / 3 / 4 / 5 阶' : '',
-    notes: [],
-    recommendations: [],
-    materials: materials.filter(item => item.name !== '摩拉'),
+    effectSegments: highlightSegments(refinements.merged),
+    refinementLabel: refinements.rows.length > 1 ? '精炼 ' + refinements.rows.map(row => row.rank).join(' / ') + ' 阶' : '',
     materialGroups: buildMaterialGroups(data.materials, items),
-    growthHeaders: ['等级', ...stats.map(s => s.label)],
     growthBrief,
-    mora: formatMora(mora),
-    extraSections: []
+    mora: formatMora(mora)
   }
   view.sections.push(textSection('武器描述', data.desc || page.entry.raw.desc))
   if (refinements.rows.length) view.sections.push({ title: '武器效果', blocks: refinements.rows.map(row => ({ type: 'text', text: '精炼' + row.rank + '阶 · ' + row.name + '\n' + row.desc })) })
@@ -254,7 +243,7 @@ function generic(page, view) {
 export function normalizeWikiPage(page, { detail = false, section = '', category = '' } = {}) {
   if (page?.source !== 'nanoka' || !page.entry || !page.data) throw new Error('Expected nanoka page')
   const { entry, data } = page
-  const view = { name: wikiText(entry.name), description: wikiText(data.desc), category,
+  const view = { gameId: entry.gameId, version: entry.version, name: wikiText(entry.name), description: wikiText(data.desc), category,
     hero: wikiImage(data.icon) || entry.icon, stars: 0, kind: entry.kind,
     layout: !detail && !section && ['weapon', 'artifact'].includes(entry.kind) ? entry.kind : 'document',
     detail: detail || Boolean(section), weaponOverview: null, artifactOverview: null, sections: [], availableSections: [],
@@ -262,6 +251,7 @@ export function normalizeWikiPage(page, { detail = false, section = '', category
   if (entry.kind === 'weapon') weapon(page, view)
   else if (entry.kind === 'artifact') artifact(page, view)
   else generic(page, view)
+  view.stars = Number.isInteger(view.stars) && view.stars >= 1 && view.stars <= 5 ? view.stars : 0
   view.sections = view.sections.filter(Boolean)
   view.availableSections = view.sections.map(row => row.title)
   if (section) view.sections = view.sections.filter(row => row.title === section)

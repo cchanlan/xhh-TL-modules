@@ -1,204 +1,176 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8"><meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: https://api.gitcode.com https://static.nanoka.cc; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html{font-size:{{scalePx || 1}}px}
-body{
-  --ink:#292735;
-  --sub:#5b536b;
-  color:var(--ink);
-  font:16rem/1.68 'Noto Sans CJK SC','PingFang SC','Microsoft YaHei',sans-serif;
-  background:#f4f0e9;
-}
-body.mode-weapon{width:1600rem}
-body.mode-artifact{width:960rem}
-body.mode-document{width:1080rem}
-body.mode-document.is-item{width:680rem}
-
+body{width:940rem;background:#f4f0e9;color:#292735;font:22rem/1.6 'Noto Sans CJK SC','PingFang SC','Microsoft YaHei',sans-serif;overflow-wrap:anywhere}
 #container{
-  position:relative;
-  width:100%;
-}
-/* 各类图鉴共用武器图鉴的星级色、纹理和标题。 */
-.hl{color:var(--tone-strong);font-weight:800}
-.ribbon-tag{border:1.5rem solid #d8a944}
-.ribbon-sub{background:linear-gradient(90deg,rgba(246,213,122,.42),transparent)}
-.ribbon-meta{background:#eef9f7;border:1.2rem solid rgba(16,158,144,.32);border-radius:999rem}
-.gallery{
   --tone:#806247;--tone-strong:#654d37;--tone-soft:#f4e9d8;--field:#eee4d5;
-  --mist:#f9efd8;--haze:#d9dce9;--line:#a68d6b;--stage-ink:#514c59;
+  --mist:#f9efd8;--haze:#d9dce9;--line:#a68d6b;
 }
-.weapon-poster{
-  position:relative;width:1600rem;min-height:900rem;display:grid;
-  grid-template-columns:488rem minmax(0,1fr);padding:20rem 20rem 20rem 0;
-  background:#f4f0e9;overflow:hidden;
-}
-.gallery.rarity-4{--tone:#75618e;--tone-strong:#5d496f;--tone-soft:#eee8f6;--field:#e8e1f0;--mist:#f8ecf4;--haze:#d3d8ed;--line:#9d89b3}
-.gallery.rarity-3{--tone:#526f8d;--tone-strong:#405d7c;--tone-soft:#e7eff6;--field:#e0eaf0;--mist:#eff5f2;--haze:#d4dded;--line:#7f9db4}
-.gallery.rarity-2{--tone:#56786d;--tone-strong:#395e51;--tone-soft:#e9f1eb;--field:#e1ebe3;--mist:#f6f4df;--haze:#cfdfdf;--line:#7d9f91}
-.gallery.rarity-1{--tone:#687582;--tone-strong:#4c5866;--tone-soft:#ecf0f3;--field:#e3e8eb;--mist:#f6f3ee;--haze:#d4dce6;--line:#94a1af}
-.wp-left{position:relative;z-index:1;display:flex;flex-direction:column;justify-content:space-between;padding:22rem 28rem 20rem;color:var(--stage-ink)}
-.wp-left::before,.gallery-stage::before{content:'';position:absolute;inset:-20rem 0 -20rem;background:radial-gradient(ellipse at 14% 12%,var(--mist),transparent 66%),radial-gradient(ellipse at 88% 82%,var(--haze),transparent 62%),var(--field);z-index:-2}
-.wp-left::after,.gallery-stage::after{content:'';position:absolute;inset:-20rem 0 -20rem;background-image:linear-gradient(45deg,transparent 48.7%,rgba(255,255,255,.24) 49.4%,rgba(255,255,255,.24) 50.6%,transparent 51.3%),linear-gradient(-45deg,transparent 48.7%,rgba(255,255,255,.24) 49.4%,rgba(255,255,255,.24) 50.6%,transparent 51.3%);background-size:64rem 64rem;z-index:-1;pointer-events:none}
-.wp-left-top{display:flex;align-items:center;justify-content:space-between;gap:10rem;position:relative;z-index:2}
-.wp-brand-badge{font-size:14rem;font-weight:900;letter-spacing:.06em;color:var(--tone-strong);display:inline-flex;align-items:center;gap:8rem}
-.wp-beta-tag{display:inline-flex;align-items:center;padding:4rem 11rem;border-radius:5rem;background:var(--tone);color:#fff;font-size:12.5rem;font-weight:800}
-.wp-wm{position:absolute;right:18rem;bottom:122rem;writing-mode:vertical-rl;font-size:64rem;letter-spacing:.16em;font-weight:900;color:var(--line);opacity:.15;line-height:1;pointer-events:none;z-index:0}
-.wp-stage{position:relative;flex:1;display:flex;align-items:center;justify-content:center;min-height:744rem;padding:12rem 0;isolation:isolate}
-.wp-tracery{position:absolute;width:464rem;height:792rem;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--line);z-index:-1;pointer-events:none;overflow:visible}
-.wp-model{position:relative;z-index:2;display:block;width:auto;height:auto;max-width:420rem;max-height:736rem;object-fit:contain;filter:none}
-.wp-model.is-icon{max-width:290rem;max-height:290rem}
-.wp-art-note{position:absolute;bottom:44rem;left:0;right:0;text-align:center;font-size:12.5rem;color:var(--tone-strong);z-index:3}
-.wp-left-foot{position:relative;z-index:3;display:flex;flex-direction:column;gap:10rem;padding-top:8rem}
-.wp-meta-chip{display:inline-flex;align-items:center;align-self:flex-start;gap:8rem;padding:5rem 13rem;border-radius:5rem;background:var(--tone);color:#fff;font-size:14rem;font-weight:800}
-.wp-credits{font-size:12.5rem;line-height:1.7;color:#655f68}
-.wp-right{position:relative;z-index:2;background:#fffefa;border:1rem solid #e3ddd3;border-radius:10rem;padding:28rem 32rem 22rem;display:flex;flex-direction:column;gap:18rem;overflow:hidden}
-.wp-header{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24rem;align-items:start;padding-bottom:20rem;border-bottom:1rem solid #e8e2d9}
-.wp-kicker{display:flex;align-items:center;gap:10rem;margin-bottom:8rem;flex-wrap:wrap}
-.wp-type-tag{display:inline-flex;align-items:center;padding:3rem 11rem;border-radius:4rem;background:var(--tone);color:#fff;font-size:13rem;font-weight:800;letter-spacing:.04em}
-.wp-stars{color:#c79645;font-size:21rem;letter-spacing:3rem;line-height:1}
-.wp-title{font-size:44rem;font-weight:900;line-height:1.18;color:#292735;letter-spacing:.01em;overflow-wrap:anywhere}
-.wp-lore{margin-top:12rem;font-size:14.5rem;line-height:1.65;color:var(--sub)}
-.wp-stats{display:flex;gap:20rem;align-items:flex-start;padding-top:4rem}
-.wp-stat{min-width:154rem;text-align:center}
-.wp-stat-label{display:inline-block;min-width:118rem;padding:3rem 14rem;background:var(--tone-soft);border-left:3rem solid var(--line);color:var(--tone-strong);font-size:14.5rem;font-weight:800}
-.wp-stat-val{margin-top:8rem;font-size:48rem;font-weight:900;line-height:1.1;color:#2e2b39;font-variant-numeric:tabular-nums}
-.ribbon-head{display:flex;align-items:center;justify-content:space-between;gap:12rem;margin-bottom:12rem}
-.ribbon-left{display:flex;align-items:center;gap:10rem;min-width:0;flex-wrap:wrap}
-.ribbon-tag{display:inline-flex;align-items:center;gap:6rem;padding:4rem 12rem;border-radius:4rem;background:var(--tone,#315b65);color:#fff;font-size:15rem;font-weight:900;letter-spacing:.04em}
-.ribbon-sub{font-size:18rem;font-weight:900;color:var(--tone-strong,#75542e);padding:2rem 10rem;border-left:2rem solid var(--line,#b69b69)}
-.ribbon-meta{font-size:12.5rem;font-weight:700;color:var(--tone-strong,#4c6772);padding:5rem 14rem;line-height:1.45;flex:none;white-space:nowrap}
-.wp-effect-box{background:#fff;border:1rem solid #e4dfd7;border-radius:8rem;padding:18rem 22rem;font-size:18rem;line-height:1.78;color:#302b39;white-space:pre-wrap;overflow-wrap:anywhere}
-.wp-bottom{display:grid;grid-template-columns:410rem minmax(0,1fr);gap:22rem;align-items:stretch;flex:1}
-.wp-card{background:#fff;border:1rem solid #e5dfd5;border-radius:8rem;padding:16rem 18rem;display:flex;flex-direction:column}
-.wp-growth-table{width:100%;border-collapse:collapse;font-size:15rem;margin-top:4rem}
-.wp-growth-table th,.wp-growth-table td{padding:8.5rem 10rem;text-align:center;border-bottom:1rem solid #eee9e2}
-.wp-growth-table th{background:var(--tone);color:#fff;font-weight:800;font-size:14rem}
-.wp-growth-table th:first-child{border-top-left-radius:5rem}.wp-growth-table th:last-child{border-top-right-radius:5rem}
-.wp-growth-table tbody tr:nth-child(even) td{background:#faf9f6}
-.wp-growth-table tbody tr:last-child td{border-bottom:none;font-weight:900;color:var(--tone-strong);background:var(--tone-soft)}
-.wp-mat-groups{display:flex;flex-direction:column;gap:14rem;justify-content:center;flex:1;margin-top:4rem}
-.wp-mat-row{display:grid;grid-template-columns:62rem minmax(0,1fr) auto;gap:12rem;align-items:center;padding:10rem 0;border-bottom:1rem solid #eee9e2}
-.wp-mat-row:last-child{border-bottom:0}
-.wp-mat-icon{width:62rem;height:62rem;border-radius:50%;background:var(--tone-soft);padding:6rem;display:flex;align-items:center;justify-content:center}
-.wp-mat-icon img{width:100%;height:100%;object-fit:contain}.wp-mat-info{min-width:0}
-.wp-mat-title{font-size:18rem;font-weight:900;color:#302b39;line-height:1.3}
-.wp-mat-sub{margin-top:5rem;display:flex;align-items:center;gap:8rem;flex-wrap:wrap;font-size:13rem;color:var(--sub)}
-.wp-week-tag{display:inline-block;padding:1rem 7rem;border-radius:4rem;background:var(--tone-soft);color:var(--tone-strong);font-size:12rem;font-weight:900}
-.wp-mat-right{display:flex;flex-direction:column;align-items:flex-end;gap:5rem}
-.wp-count-pill{padding:3rem 10rem;border-radius:5rem;background:var(--tone-soft);color:var(--tone-strong);font-size:19rem;font-weight:900;font-variant-numeric:tabular-nums;letter-spacing:.03em;white-space:nowrap}
-.wp-tier-dots{display:flex;align-items:center;gap:4rem}.wp-tier-dots img{width:22rem;height:22rem;object-fit:contain}
-
-/* 武器、套装、通用详情共用展台、星级色和纸面。 */
-.gallery-stage{position:relative;isolation:isolate;color:var(--stage-ink)}
-.gallery-stage::before,.gallery-stage::after{inset:0}
-.gallery-paper{background:#fffefa;border:1rem solid #e3ddd3;border-radius:10rem}
-.gallery-labels{display:flex;align-items:center;gap:10rem;flex-wrap:wrap}
-.gallery-brand{display:flex;justify-content:space-between;align-items:center;gap:12rem;flex-wrap:wrap}
-.gallery-title{font-size:34rem;line-height:1.28;margin-inline-start:-.42em}
-.gallery-icon{position:relative;isolation:isolate;display:grid;place-items:center;flex:none;width:124rem;height:134rem;color:var(--tone-strong)}
-.gallery-icon svg{position:absolute;width:100%;height:100%;inset:0;color:var(--line);z-index:-1}
-.gallery-icon img{width:90%;height:90%;object-fit:contain;position:absolute;top:7%;left:5%}
-.monster .gallery-icon img{width:68%;height:63%;left:16%;top:22%;border-radius:50%}
-.doc-poster:not(.split) .gallery-icon{align-self:center}
-.common-foot{display:flex;justify-content:space-between;align-items:center;gap:12rem;font-size:13rem;line-height:1.55;color:#655f68;overflow-wrap:anywhere}
-.common-foot::after{content:'✦';flex:none;color:var(--line)}
-
-/* 套装部件 */
-.art-stage{padding:20rem 27rem 38rem}
-.art-rank{display:flex;align-items:center;gap:10rem;font-weight:700;font-size:14rem;color:var(--tone-strong)}
-.art-rank .lower{color:#8671ab}
-.art-pieces{display:flex;justify-content:center;margin:10rem -8rem 0}
-.art-piece{flex:1;min-width:0;text-align:center;position:relative;padding:0 6rem}
-.art-piece .gallery-icon{margin:auto}
-.art-slot{color:var(--tone-strong);font-size:13rem;font-weight:700;letter-spacing:.11em;line-height:1.6;margin:4rem 0 2rem}
-.art-piece h2{font-size:18rem;color:#292735;line-height:1.45;overflow-wrap:anywhere;text-wrap:balance}
-.art-piece:only-child{display:flex;align-items:center;text-align:left;gap:22rem;margin:0 10rem}
-.art-piece:only-child .gallery-icon{margin:0}
-.art-piece:only-child h2{font-size:23rem}
-.art-piece p{font-size:16rem;line-height:1.6;margin-top:5rem;color:var(--sub)}
-.art-body{position:relative;margin:-18rem 16rem 0;padding:18rem 24rem 14rem}
-.art-body .wp-header{align-items:center;padding-bottom:15rem}
-.art-effects{padding:3rem 0}
-.art-effect-row{display:grid;grid-template-columns:86rem minmax(0,1fr);align-items:start;gap:18rem;padding:12rem 0;font-size:18rem;line-height:1.75;overflow-wrap:anywhere}
-.art-effect-row+.art-effect-row{border-top:1rem solid #eee9e2}
-.art-set-badge{font-size:16rem;font-weight:800;line-height:1.6;text-align:center;padding:3rem 5rem;background:var(--tone-soft);color:var(--tone-strong);border-left:3rem solid var(--line)}
-.art-body .common-foot{border-top:1rem solid #e8e2d9;padding-top:11rem}
-.art-poster{background:#f4f0e9;padding-bottom:16rem}
-
-/* 资料页：图文长页用横向展台，短物品用左侧展台。 */
-.doc-poster{background:#f4f0e9;padding-bottom:16rem}
-.doc-stage{padding:18rem 32rem 36rem;display:flex;align-items:center;gap:22rem}
-.doc-heading{flex:1;min-width:0}
-.doc-stage .gallery-brand{margin-bottom:10rem}
-.doc-stage .gallery-title{margin-top:8rem}
-.doc-body{position:relative;margin:-18rem 16rem 0;padding:20rem 24rem 15rem;display:flex;flex-direction:column;gap:18rem}
-.doc-card+.doc-card,.doc-body .common-foot{padding-top:16rem;border-top:1rem solid #e8e2d9}
-.doc-card .ribbon-tag{max-width:100%;overflow-wrap:anywhere}
-.doc-blocks{display:flex;flex-direction:column;gap:10rem}
-.doc-prose{white-space:pre-wrap;overflow-wrap:anywhere;font-size:16rem;line-height:1.75;color:#302b39}
-.field{display:grid;grid-template-columns:116rem minmax(0,1fr);align-items:baseline;gap:14rem;padding:7rem 0}
-.field+.field{border-top:1rem solid #eee9e2}
-.field-label{font-size:15rem;font-weight:800;color:var(--tone-strong);background:var(--tone-soft);border-left:3rem solid var(--line);padding:2rem 10rem}
-.field-value{font-size:16rem;white-space:pre-wrap;overflow-wrap:anywhere}
-.doc-materials{display:grid;grid-template-columns:repeat(auto-fit,minmax(113rem,1fr));gap:10rem}
-.doc-mat{display:flex;flex-direction:column;align-items:center;gap:5rem;padding:6rem 0;text-align:center;min-width:0}
-.doc-mat img{width:64rem;height:64rem;object-fit:contain;background:var(--tone-soft);border-radius:50%;padding:4rem}
-.doc-mat-name{font-size:14rem;font-weight:700;line-height:1.4;overflow-wrap:anywhere;max-width:100%}
-.doc-mat-amt{color:var(--tone-strong);font-size:15rem;font-weight:900}
-.doc-table{width:100%;border-collapse:collapse;font-size:15rem;table-layout:fixed}
-.doc-table th,.doc-table td{padding:8rem 12rem;border-bottom:1rem solid #eee9e2;text-align:left;overflow-wrap:anywhere}
-.doc-table th{background:var(--tone);color:white;font-weight:800}
-.doc-table tbody tr:nth-child(even) td{background:#faf9f6}
-.illustration{text-align:center;background:var(--tone-soft);border-radius:8rem;padding:12rem}
-.illustration img{max-width:100%;max-height:300rem;object-fit:contain}
-.caption{margin-top:6rem;font-size:14rem;color:var(--tone-strong)}
-.is-item .doc-body{gap:12rem;padding:15rem 20rem 12rem}
-.is-item .doc-stage{padding:10rem 18rem 29rem;gap:15rem}
-.is-item .doc-stage .gallery-icon{width:96rem;height:104rem}
-.is-item .gallery-title{font-size:28rem}
-.is-item .field{grid-template-columns:65rem minmax(0,1fr);padding:4rem 0;gap:12rem}
-.is-item .field-label{font-size:14rem;padding:1rem 8rem}
-.is-item .field-value{font-size:15rem}
-.is-item .doc-card+.doc-card,.is-item .common-foot{padding-top:11rem}
-.is-item .ribbon-head{margin-bottom:6rem}
-.is-item .ribbon-tag{font-size:14rem;line-height:1.5;padding:3rem 10rem}
-.is-item .doc-prose{line-height:1.65}
-.is-item .common-foot{font-size:12.5rem}
-.doc-prose,.art-effect-row>div{text-wrap:pretty}
-.doc-poster.split{display:grid;grid-template-columns:188rem minmax(0,1fr);padding:10rem 10rem 10rem 0}
-.split .doc-stage{padding:10rem 12rem;flex-direction:column;gap:5rem;justify-content:center}
-.split .doc-stage::before,.split .doc-stage::after{inset:-10rem 0}
-.split .wp-brand-badge{font-size:12.5rem;white-space:nowrap}
-.split .doc-stage .gallery-icon{width:164rem;height:183rem;flex:1;min-height:160rem;max-height:230rem}
-.split .doc-body{margin:0;justify-content:center}
-.split .doc-heading{flex:none;border-bottom:1rem solid #e8e2d9;padding-bottom:10rem}
-.split .gallery-title{margin-top:6rem}
-.split .wp-stars{font-size:18rem}
-.split .wp-type-tag{padding:2rem 10rem}
+#container.r4{--tone:#75618e;--tone-strong:#5d496f;--tone-soft:#eee8f6;--field:#e8e1f0;--mist:#f8ecf4;--haze:#d3d8ed;--line:#9d89b3}
+#container.r3{--tone:#526f8d;--tone-strong:#405d7c;--tone-soft:#e7eff6;--field:#e0eaf0;--mist:#eff5f2;--haze:#d4dded;--line:#7f9db4}
+#container.r2{--tone:#56786d;--tone-strong:#395e51;--tone-soft:#e9f1eb;--field:#e1ebe3;--mist:#f6f4df;--haze:#cfdfdf;--line:#7d9f91}
+#container.r1{--tone:#687582;--tone-strong:#4c5866;--tone-soft:#ecf0f3;--field:#e3e8eb;--mist:#f6f3ee;--haze:#d4dce6;--line:#94a1af}
+#container{--ink:#292735;--gold:#a47a40;--muted:#5b536b;--rule:#e8e2d9;--star:#c79645;--serif:'Noto Serif CJK SC','Songti SC',serif;
+  width:100%;position:relative;isolation:isolate;overflow:hidden;background:#fffefa}
+#container::before{content:'';position:absolute;inset:0 0 auto;height:270rem;z-index:-2;background:radial-gradient(ellipse at 14% 12%,var(--mist),transparent 66%),radial-gradient(ellipse at 88% 82%,var(--haze),transparent 62%),var(--field);mask-image:linear-gradient(#000,transparent)}
+.svg-defs{position:absolute;width:0;height:0}
+.sky,.mountains{position:absolute;left:0;width:100%;z-index:-1;pointer-events:none}
+.sky{top:0;opacity:.72}
+.mountains{bottom:0;opacity:.78}
+header,footer,.meta,.stats,.section-title,.tier,.material,.banner{display:flex;align-items:center}
+header{height:91rem;padding:0 40rem;color:var(--ink);gap:16rem;position:relative}
+header svg{width:53rem;height:53rem;color:var(--tone)}
+.brand{font:900 24rem/1.2 var(--serif);letter-spacing:4rem}
+.english{font:600 13rem/1.2 Georgia,serif;color:var(--tone);letter-spacing:3.2rem;margin-top:6rem}
+.index{margin-left:auto;display:flex;gap:16rem;align-items:center;font-size:20rem;font-weight:700;letter-spacing:2rem}
+.index small{font:600 17rem Georgia;letter-spacing:2rem;color:var(--tone-strong)}
+header:after{content:'';position:absolute;bottom:0;left:39rem;right:39rem;height:1.5rem;background:linear-gradient(90deg,#a58b51aa,#a58b5144 50%,#a58b51aa)}
+main{padding:24rem 40rem 4rem}
+h1{color:var(--ink);font:900 48rem/1.29 var(--serif);letter-spacing:2rem;text-wrap:balance}
+.long{font-size:37rem}
+.meta{gap:17rem;flex-wrap:wrap;row-gap:4rem;margin-top:10rem;font-size:20rem;font-weight:600;color:var(--tone-strong)}
+.meta:empty{display:none}
+.stars{color:var(--star);letter-spacing:3rem;white-space:nowrap;font:700 26rem/1.15 sans-serif}
+.beta{color:#ab5736;font-size:18rem}
+.intro{font-size:20rem;line-height:1.65;color:var(--muted);margin-top:14rem;white-space:pre-line}
+.hero{display:grid;grid-template-columns:310rem minmax(0,1fr);align-items:center;gap:34rem}
+.hero .copy{min-width:0}
+.stage{display:grid;place-items:center;position:relative;isolation:isolate;align-self:stretch;min-height:390rem}
+.stage::before{content:'';position:absolute;inset:0 -6rem;border-radius:9rem;background:radial-gradient(ellipse at 14% 12%,var(--mist),transparent 66%),radial-gradient(ellipse at 88% 82%,var(--haze),transparent 62%),var(--field);z-index:-2}
+.stage::after{content:'';position:absolute;inset:0 -6rem;border-radius:9rem;background-image:linear-gradient(45deg,transparent 48.7%,rgba(255,255,255,.24) 49.4%,rgba(255,255,255,.24) 50.6%,transparent 51.3%),linear-gradient(-45deg,transparent 48.7%,rgba(255,255,255,.24) 49.4%,rgba(255,255,255,.24) 50.6%,transparent 51.3%);background-size:64rem 64rem;z-index:-1;pointer-events:none}
+.stage{padding:24rem 0}
+.tracery{position:absolute;z-index:-1;width:100%;height:100%;color:var(--line);pointer-events:none}
+.display-arch{position:absolute;z-index:-1;width:100%;height:100%;color:var(--line);fill:none}
+.model{display:block;width:96%;max-height:470rem;height:auto;object-fit:contain}
+.model.small{width:89%;max-height:310rem}
+.missing{color:#ac914e;font-size:72rem}
+.stats{padding:14rem 0;margin-top:19rem;gap:28rem;border-block:1rem solid var(--rule)}
+.stat{flex:1 0 auto;display:grid;gap:3rem;font-size:18rem;color:var(--muted)}
+.stat span{width:fit-content;padding:2rem 11rem;background:var(--tone-soft);color:var(--tone-strong);border-left:3rem solid var(--line);font-weight:700}
+.stat b{font:700 36rem/1.2 Georgia,'Noto Sans CJK SC',sans-serif;color:var(--ink);font-variant-numeric:lining-nums}
+.level{font-size:20rem;font-weight:600;color:var(--tone-strong);white-space:nowrap}
+.section-title{font-size:24rem;line-height:1.4;gap:12rem;color:var(--tone-strong);font-weight:700;margin:0 0 11rem}
+.section-title svg{width:24rem;height:24rem;flex:none;color:var(--gold)}
+.section-title small{font:500 17rem/1.4 'Noto Sans CJK SC',sans-serif;letter-spacing:1rem;color:var(--muted)}
+.section-title .end{margin-left:auto;letter-spacing:0;font-size:19rem}
+.section-title .end b{color:var(--gold)}
+.skill{margin-top:19rem}
+.skill p,.prose,.bonus p{white-space:pre-line;line-height:1.74}
+.hl{color:var(--tone-strong);font-weight:800}
+.skill .section-title{flex-wrap:wrap;gap:8rem 12rem}
+.skill p{color:#302b39}
+.skill .rank-order{margin-left:auto;letter-spacing:0;font-size:16rem;color:var(--tone-strong);white-space:nowrap}
+.weapon-type{background:var(--tone);color:#fff;border-radius:4rem;padding:2rem 12rem;font-size:18rem}
+.block{border-top:1rem solid var(--rule);margin-top:24rem;padding-top:19rem}
+table{width:100%;border-collapse:collapse;font-size:20rem;font-variant-numeric:tabular-nums;line-height:1.45}
+td,th{padding:8rem 9rem;vertical-align:middle;text-align:left}
+th{color:var(--tone-strong);font-weight:600}
+tbody tr:nth-child(odd){background:#faf9f6}
+.numbers{table-layout:fixed}
+.numbers :is(td,th){text-align:center}
+.numbers :is(td,th):first-child{text-align:left;width:184rem;padding-left:12rem;color:var(--tone-strong);font-weight:600}
+.numbers tbody td:last-child{color:var(--tone-strong);font-weight:700;background:var(--tone-soft)}
+.numbers thead th,.numbers thead th:first-child{font-size:19rem;color:white;background:var(--tone)}
+.numbers thead th:first-child{font-size:21rem;border-radius:6rem 0 0 0}
+.numbers thead th:last-child{border-radius:0 6rem 0 0}
+.numbers tbody td:first-child{font-size:19rem}
+.matrix{padding-top:0;border:0}
+.material{gap:18rem;padding:11rem 0}
+.material+.material{border-top:1rem dashed #e3ddd3}
+.source{flex:1;min-width:0}
+.source b{color:var(--ink);font-size:21rem}
+.source p{font-size:17rem;color:var(--muted);line-height:1.5;margin-top:2rem}
+.source em{font-style:normal;color:var(--tone-strong);margin-right:14rem}
+.tier{width:117rem;gap:6rem;font:600 20rem 'Noto Sans CJK SC',sans-serif;white-space:nowrap}
+.tier img{width:56rem;height:56rem;object-fit:contain}
+.tier span{font-size:16rem;color:var(--muted)}
+.tier .absent{white-space:normal;font-size:15rem;min-width:0}
+.tiers{display:flex;justify-content:flex-end;gap:7rem;flex-wrap:wrap;max-width:491rem}
+.pieces{display:flex;justify-content:center;gap:12rem;padding:22rem 0 4rem}
+.piece{width:20%;text-align:center;min-width:0}
+.piece-art{position:relative;display:grid;place-items:center;isolation:isolate;background:radial-gradient(closest-side,var(--tone-soft),transparent)}
+.piece-art img{width:150rem;height:150rem;object-fit:contain}
+.piece-art svg{width:100%;position:absolute;z-index:-1;color:var(--line);opacity:.58}
+.piece small{display:block;margin:8rem 0 5rem;color:var(--tone-strong);font-size:17rem;letter-spacing:2rem}
+.piece b{font-size:20rem;line-height:1.4;display:block;text-wrap:balance;color:var(--ink)}
+.piece:only-child{width:100%;display:flex;gap:26rem;align-items:center;text-align:left}
+.piece:only-child .piece-art{flex:0 0 168rem}
+.piece p{margin-top:8rem;font-size:19rem}
+.bonus{display:grid;grid-template-columns:128rem minmax(0,1fr);gap:16rem;border-top:1rem solid var(--rule);padding-top:18rem;margin-top:20rem}
+.bonus .section-title{margin:3rem 0 auto;font-size:22rem}
+.banner{gap:27rem}
+.banner img{width:142rem;height:142rem;object-fit:contain;background:radial-gradient(closest-side,var(--tone-soft),transparent)}
+.banner h1{font-size:42rem}
+.doc .section-title{font-size:23rem}
+.doc-block+.doc-block{margin-top:15rem}
+.field{display:grid;grid-template-columns:126rem 1fr;gap:16rem;padding:6rem 0}
+.field dt{color:var(--muted)}
+.field dd{white-space:pre-line}
+.doc-mats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18rem 12rem}
+.doc-mat{text-align:center;line-height:1.4;font-size:19rem}
+.doc-mat img{display:block;width:86rem;height:86rem;margin:0 auto 6rem;object-fit:contain}
+.doc-mat b{display:block;color:var(--gold);margin-top:3rem}
+.illustration{text-align:center;font-size:18rem;color:var(--muted)}
+.illustration img{display:block;margin:auto;width:auto;max-width:100%;max-height:460rem;object-fit:contain}
+.doc-block:has(.illustration){float:left;width:180rem;margin-right:25rem}
+.doc-block .illustration img{max-height:162rem}
+.doc section{display:flow-root}
+body.compact{width:820rem}
+.compact .hero{grid-template-columns:202rem minmax(0,1fr);gap:36rem}
+.compact main{padding-top:23rem}
+.compact .stage{min-height:208rem}
+.compact .model{height:180rem;max-width:187rem}
+.compact h1{font-size:39rem}
+.compact .block{margin-top:15rem;padding-top:12rem}
+.compact .field{grid-template-columns:64rem 1fr;padding:3rem 0;font-size:20rem}
+.compact .block.introduction{border:0;padding-top:0}
+.compact .prose{font-size:21rem}
+.compact .stage{padding:14rem 0}
+footer{position:relative;min-height:105rem;gap:16rem;padding:30rem 40rem 20rem;font-size:17rem;color:var(--tone-strong);letter-spacing:.5rem}
+.footer-mark{width:24rem;height:24rem;color:#967437;flex:none}
+.footline{flex:1;height:1rem;background:var(--rule);min-width:12rem}
+.tag{font:600 16rem Georgia;letter-spacing:1.8rem;white-space:nowrap}
+.hint{max-width:78%;overflow-wrap:anywhere}
 </style></head>
-{{set compactItem = kind === 'item' || kind === 'beyonditem'}}
-{{set split = compactItem && hero && pageTotal === 1 && sections.length <= 3 && !detail && description.length <= 110}}
-<body class="mode-{{layout}}{{if compactItem}} is-item{{/if}}"><div id="container" class="gallery rarity-{{stars || 3}} {{kind}} {{layout}}">
-{{if layout !== 'weapon'}}
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="display-arch">
+{{set compact = (kind === 'item' || kind === 'beyonditem') && hero && !detail && pageTotal === 1 && sections.length <= 3 && description.length <= 140}}
+{{set w = weaponOverview}}
+<body class="{{if compact}}compact{{/if}}"><div id="container" class="r{{stars}}">
+<svg class="svg-defs" xmlns="http://www.w3.org/2000/svg"><defs>
+ <path id="spark" d="M0-12 Q1-2 10 0 Q1 2 0 12 Q-1 2-10 0 Q-1-2 0-12" fill="currentColor"/>
+ <g id="star"><path d="M12 0L15.2 8.8 24 12 15.2 15.2 12 24 8.8 15.2 0 12 8.8 8.8Z" fill="currentColor"/><path d="M12 7l3.4 5-3.4 5-3.4-5z" fill="#fffdf4"/></g>
+<g id="display-arch">
           <path d="M15 130V60Q16 30 66 7Q116 30 117 60V130Z" fill="#fffdf7" fill-opacity=".68" stroke="currentColor" stroke-opacity=".55"/>
           <path d="M21 125V60Q22 33 66 14Q110 33 111 60V125ZM15 65L66 24L117 65M15 88L66 130L117 88" stroke="currentColor" stroke-opacity=".26"/>
           <ellipse cx="66" cy="73" rx="70" ry="42" transform="rotate(-32 66 73)" stroke="currentColor" stroke-opacity=".53"/>
           <path fill="currentColor" d="M66 0L68 5 73 7 68 9 66 14 64 9 59 7 64 5ZM66 123L68 128 73 130 68 132 66 137 64 132 59 130 64 128Z"/>
-        </g></defs></svg>
-{{/if}}
-{{if layout === 'weapon' && weaponOverview}}
-<div class="weapon-poster">
-  <aside class="wp-left">
-    <div class="wp-left-top">
-      <span class="wp-brand-badge">✦ 小火花 · 原神图鉴</span>
-      {{if unreleased}}<span class="wp-beta-tag">未实装</span>{{/if}}
-    </div>
-    <div class="wp-wm" aria-hidden="true">武器图鉴</div>
-    <div class="wp-stage">
-      <svg class="wp-tracery" viewBox="0 0 464 792" fill="none" aria-hidden="true">
+        </g>
+</defs></svg>
+<svg class="sky" viewBox="0 0 940 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+ <defs><linearGradient id="air" x2="0" y2="1"><stop stop-color="var(--field)"/><stop offset="1" stop-color="#fffdf6" stop-opacity="0"/></linearGradient>
+ <linearGradient id="isle" x2="0" y2="1"><stop stop-color="var(--tone)"/><stop offset="1" stop-color="var(--line)" stop-opacity="0"/></linearGradient></defs>
+ <path fill="url(#air)" d="M0 0h940v260H0z"/>
+ <circle cx="576" cy="19" r="98" stroke="#fffbdb" stroke-opacity=".6"/><circle cx="576" cy="19" r="106" stroke="#fffbdb" stroke-opacity=".7" stroke-dasharray="1 7" stroke-width="2"/>
+ <path d="M0 73Q32 40 132 62Q210 77 300 50T477 49Q374 53 312 79T0 118M635 61Q689 40 762 45T940 15V115Q864 42 786 60T635 61" fill="#ffffff" opacity=".33"/>
+ <g fill="url(#isle)" opacity=".57"><path d="M483 62l29-3 8-12 8 7 10-6v-18l4-11 4 12v15h9V23l4-10 3 9v18h7V19l6-19 6 19v15l6-2v-8l3-8 4 10v16l7 3V28l4-8 4 9v19l14 6 5-8 5 9 21 3-34 11-7 12-7-3-11 17-5-2-10 21-12-23-6 4-12-21-13 4-9-10z"/><path d="M466 47l18-4 16 3-14 11-7-3zm188 31l13-7 22 3-19 11zm-30 20l11-7 7 2-8 13z"/></g>
+ <path d="M243 87Q280 72 357 75T528 63Q555 55 589 62Q621 70 667 59T813 69Q762 61 686 78T534 79Q502 74 436 83T243 87" fill="#fffefa" opacity=".64"/>
+ <g color="#fff9d7"><use href="#spark" x="471" y="25"/><use href="#spark" x="681" y="33"/><use href="#spark" x="358" y="48"/></g>
+ <path d="M0 140Q48 83 109 114Q59 106 0 188M940 81Q894 59 836 113Q917 84 940 138" fill="#fffef8" opacity=".54"/>
+</svg>
+<svg class="mountains" viewBox="0 0 940 123" fill="none" xmlns="http://www.w3.org/2000/svg">
+ <path fill="var(--tone-soft)" d="M0 48l53-18 52 24 26-7 57 21 53-9 60 13 55-14 92 16 57-8 38 4 95-19 27 6 45-8 54 7 60-32 21 9 47-21 48 21v90H0Z"/>
+ <path fill="var(--field)" d="M0 25l28 27 22-8 86 31 56 3 35 14 90-6 98 14 158-14 82-19 63 7 47-9 28 3 47-19 43 3 57-28v99H0Z"/>
+ <path fill="#fffdf3" d="M0 84Q47 65 115 74T247 81Q292 70 399 85T633 82Q678 74 726 80Q837 87 940 57V123H0Z" opacity=".74"/>
+ <path d="M0 114Q88 93 210 113M687 114Q794 120 940 100M0 122Q95 112 176 126M770 124Q841 107 940 117" stroke="var(--line)" stroke-width="1.5"/>
+</svg>
+<header><svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2"><circle cx="28" cy="28" r="20" stroke-dasharray="26 5.416" transform="rotate(8 28 28)"/><path fill="currentColor" stroke="none" d="M28 0l5 18 10-5-5 10 18 5-18 5 5 10-10-5-5 18-5-18-10 5 5-10L0 28l18-5-5-10 10 5Z"/><path fill="#ffefbc" stroke="none" d="M28 12l4 12 12 4-12 4-4 12-4-12-12-4 12-4Z"/></svg>
+<div><div class="brand">提瓦特图鉴</div><div class="english">TEYVAT ARCHIVE</div></div><div class="index">{{category || '原神'}}{{if detail}} · 详情{{/if}}{{if gameId}}<small>№ {{gameId}}</small>{{/if}}</div></header>
+<main>
+{{if layout === 'weapon' || compact}}
+<div class="hero"><div class="stage">{{if w}}
+<svg class="tracery" viewBox="0 0 464 792" fill="none" aria-hidden="true">
         <path d="M45 732V253C45 164 104 85 232 24C360 85 419 164 419 253V732Z" fill="#fffdf7" fill-opacity=".64" stroke="currentColor" stroke-opacity=".42" stroke-width="1.4"/>
         <path d="M61 716V255C61 173 116 100 232 42C348 100 403 173 403 255V716Z" stroke="currentColor" stroke-opacity=".3"/>
         <path d="M80 697V268C80 191 130 124 232 71C334 124 384 191 384 268V697" stroke="currentColor" stroke-opacity=".2"/>
@@ -211,195 +183,44 @@ body.mode-document.is-item{width:680rem}
         <g fill="currentColor" fill-opacity=".72"><path d="M86 153L92 172L111 178L92 184L86 203L80 184L61 178L80 172Z"/><path d="M378 534L383 548L397 553L383 558L378 572L373 558L359 553L373 548Z"/><path d="M232 4L238 18L252 24L238 30L232 44L226 30L212 24L226 18Z"/><path d="M232 741L237 754L250 759L237 764L232 777L227 764L214 759L227 754Z"/></g>
         <path d="M45 678H419M45 687H419" stroke="currentColor" stroke-opacity=".2"/>
       </svg>
-      {{if weaponOverview.art}}<img class="wp-model{{if weaponOverview.artIsIcon}} is-icon{{/if}}" src="{{weaponOverview.art}}">{{/if}}
-      {{if weaponOverview.artIsIcon}}<div class="wp-art-note">游戏图标 · 完整立绘暂缺</div>{{/if}}
-    </div>
-    <div class="wp-left-foot">
-      <div class="wp-meta-chip">✦ {{weaponOverview.type}} · {{weaponOverview.level}}</div>
-      <div class="wp-credits">
-        详细资料：#原神图鉴 {{name}} 详情
-      </div>
-    </div>
-  </aside>
-
-  <main class="wp-right">
-    <header class="wp-header">
-      <div>
-        <div class="wp-kicker">
-          <span class="wp-type-tag">{{weaponOverview.type}}</span>
-          {{if stars}}<span class="wp-stars">{{'★'.repeat(stars)}}</span>{{/if}}
-          {{if unreleased}}<span class="ribbon-meta">测试资料 · 数值可能调整</span>{{/if}}
-        </div>
-        <h1 class="wp-title">「{{name}}」</h1>
-        {{if description}}<div class="wp-lore">{{description}}</div>{{/if}}
-      </div>
-      {{if weaponOverview.stats.length}}
-      <div class="wp-stats">
-        {{each weaponOverview.stats stat}}
-        <div class="wp-stat">
-          <div class="wp-stat-label">{{stat.label}}</div>
-          <div class="wp-stat-val">{{stat.value}}</div>
-        </div>
-        {{/each}}
-      </div>
-      {{/if}}
-    </header>
-
-    {{if weaponOverview.effects.length}}
-    <section>
-      <div class="ribbon-head">
-        <div class="ribbon-left">
-          <span class="ribbon-tag">▶ 武器效果</span>
-          {{if weaponOverview.effectName}}<span class="ribbon-sub">{{weaponOverview.effectName}}</span>{{/if}}
-        </div>
-        {{if weaponOverview.refinementLabel}}<span class="ribbon-meta">{{weaponOverview.refinementLabel}}</span>{{/if}}
-      </div>
-      <div class="wp-effect-box">{{if weaponOverview.effectSegments && weaponOverview.effectSegments.length}}{{each weaponOverview.effectSegments segs}}{{each segs seg}}{{if seg.hi}}<span class="hl">{{seg.t}}</span>{{else}}{{seg.t}}{{/if}}{{/each}}{{/each}}{{else}}{{each weaponOverview.effects effect}}{{effect}}{{/each}}{{/if}}</div>
-    </section>
-    {{/if}}
-
-    <section class="wp-bottom">
-      <div class="wp-card">
-        <div class="ribbon-head">
-          <div class="ribbon-left"><span class="ribbon-tag">▶ 成长数值</span></div>
-          <span class="ribbon-meta">突破满级参考</span>
-        </div>
-        {{if weaponOverview.growthBrief && weaponOverview.growthBrief.length}}
-        <table class="wp-growth-table">
-          <thead><tr>{{each weaponOverview.growthHeaders h}}<th>{{h}}</th>{{/each}}</tr></thead>
-          <tbody>
-            {{each weaponOverview.growthBrief row}}
-            <tr><td>{{row.level}}</td>{{each row.values v}}<td>{{v}}</td>{{/each}}</tr>
-            {{/each}}
-          </tbody>
-        </table>
-        {{else}}
-        <div class="doc-prose">该武器暂无成长曲线数据。</div>
-        {{/if}}
-      </div>
-
-      <div class="wp-card">
-        <div class="ribbon-head">
-          <div class="ribbon-left"><span class="ribbon-tag is-gold">▶ 突破素材</span></div>
-          {{if weaponOverview.mora}}<span class="ribbon-meta">合计摩拉 {{weaponOverview.mora}}</span>{{/if}}
-        </div>
-        {{if weaponOverview.materialGroups && weaponOverview.materialGroups.length}}
-        <div class="wp-mat-groups">
-          {{each weaponOverview.materialGroups grp}}
-          <div class="wp-mat-row">
-            <div class="wp-mat-icon">{{if grp.icon}}<img src="{{grp.icon}}">{{/if}}</div>
-            <div class="wp-mat-info">
-              <div class="wp-mat-title">{{grp.title}}</div>
-              <div class="wp-mat-sub">
-                {{if grp.weekday}}<span class="wp-week-tag">{{grp.weekday}}</span>{{/if}}
-                <span>{{grp.source}}</span>
-              </div>
-            </div>
-            <div class="wp-mat-right">
-              <div class="wp-count-pill">{{grp.counts}}</div>
-              <div class="wp-tier-dots">{{each grp.tierIcons ti}}{{if ti.url}}<img src="{{ti.url}}">{{/if}}{{/each}}</div>
-            </div>
-          </div>
-          {{/each}}
-        </div>
-        {{else}}
-        <div class="doc-prose">该武器无需突破素材。</div>
-        {{/if}}
-      </div>
-    </section>
-
-  </main>
-</div>
-
-{{else if layout === 'artifact' && artifactOverview}}
-<div class="art-poster">
-  <div class="art-stage gallery-stage">
-    <div class="gallery-brand">
-      <span class="wp-brand-badge">✦ 小火花 · 原神图鉴</span>
-      {{if unreleased}}<span class="ribbon-meta">未实装 · 测试资料，数值可能调整</span>{{/if}}
-    </div>
-    <div class="art-pieces">
-      {{each artifactOverview.pieces item}}
-      <article class="art-piece">
-        <div class="gallery-icon"><svg viewBox="0 0 132 144" fill="none" aria-hidden="true"><use href="#display-arch"/></svg>
-          {{if item.url}}<img src="{{item.url}}">{{else}}✦{{/if}}
-        </div>
-        <div><div class="art-slot">{{item.slot}}</div><h2>{{item.name}}</h2>
-          {{if artifactOverview.pieces.length === 1 && item.desc}}<p>{{item.desc}}</p>{{/if}}
-        </div>
-      </article>
-      {{/each}}
-    </div>
-  </div>
-  <main class="art-body gallery-paper">
-    <header class="wp-header">
-      <h1 class="gallery-title wp-title">「{{name}}」</h1>
-      <div class="art-rank">
-        <span class="wp-type-tag">圣遗物套装</span>
-        {{if artifactOverview.ranks.length > 2}}<span>{{artifactOverview.ranks.join(' / ')}} 星</span>
-        {{else}}
-          {{if artifactOverview.ranks.length === 2}}<span class="wp-stars lower">{{'★'.repeat(artifactOverview.ranks[0])}}</span><span>/</span>{{/if}}
-          {{if stars}}<span class="wp-stars">{{'★'.repeat(stars)}}</span>{{/if}}
-        {{/if}}
-      </div>
-    </header>
-    <div class="art-effects">
-      {{each artifactOverview.effects effect}}
-      <div class="art-effect-row">
-        <span class="art-set-badge">{{effect.label}}</span>
-        <div>{{if effect.segments && effect.segments.length}}{{each effect.segments seg}}{{if seg.hi}}<span class="hl">{{seg.t}}</span>{{else}}{{seg.t}}{{/if}}{{/each}}{{else}}{{effect.text}}{{/if}}</div>
-      </div>
-      {{/each}}
-    </div>
-    <footer class="common-foot">详细资料：#原神图鉴 {{name}} 详情</footer>
-  </main>
-</div>
-{{else}}
-<div class="doc-poster{{if split}} split{{/if}}">
-  <header class="doc-stage gallery-stage">
-    {{if split}}<span class="wp-brand-badge">✦ 小火花 · 原神图鉴</span>{{/if}}
-    {{if hero}}<div class="gallery-icon"><svg viewBox="0 0 132 144" fill="none" aria-hidden="true"><use href="#display-arch"/></svg><img src="{{hero}}"></div>{{/if}}
-    {{if !split}}
-      <div class="doc-heading">
-        <div class="gallery-brand"><span class="wp-brand-badge">✦ 小火花 · 原神图鉴</span></div>
-        <div class="gallery-labels">
-          <span class="wp-type-tag">{{category || '原神图鉴'}}{{if detail}} · 详细资料{{/if}}</span>
-          {{if stars}}<span class="wp-stars">{{'★'.repeat(stars)}}</span>{{/if}}
-          {{if unreleased}}<span class="ribbon-meta">未实装 · 测试资料，数值可能调整</span>{{/if}}
-        </div>
-        <h1 class="gallery-title wp-title">「{{name}}」</h1>
-      </div>
-    {{/if}}
-  </header>
-  <main class="doc-body gallery-paper">
-    {{if split}}
-      <div class="doc-heading">
-        <div class="gallery-labels">
-          <span class="wp-type-tag">{{category || '原神图鉴'}}{{if detail}} · 详细资料{{/if}}</span>
-          {{if stars}}<span class="wp-stars">{{'★'.repeat(stars)}}</span>{{/if}}
-          {{if unreleased}}<span class="ribbon-meta">未实装 · 测试资料，数值可能调整</span>{{/if}}
-        </div>
-        <h1 class="gallery-title wp-title">「{{name}}」</h1>
-      </div>
-    {{/if}}
-      {{each sections section}}
-      <section class="doc-card">
-        <div class="ribbon-head"><div class="ribbon-left"><span class="ribbon-tag">▶ {{section.title}}</span></div></div>
-        <div class="doc-blocks">
-          {{each section.blocks piece}}
-          {{if piece.type === 'text'}}<div class="doc-prose">{{piece.text}}</div>{{/if}}
-          {{if piece.type === 'fields'}}<div class="fields">{{each piece.rows row}}<div class="field"><div class="field-label">{{row.label}}</div><div class="field-value">{{row.value}}</div></div>{{/each}}</div>{{/if}}
-          {{if piece.type === 'image'}}<div class="illustration"><img src="{{piece.url}}">{{if piece.caption}}<div class="caption">{{piece.caption}}</div>{{/if}}</div>{{/if}}
-          {{if piece.type === 'materials'}}<div class="doc-materials">{{each piece.items item}}<div class="doc-mat">{{if item.url}}<img src="{{item.url}}">{{/if}}<div class="doc-mat-name">{{item.name}}</div>{{if item.amount}}<div class="doc-mat-amt">× {{item.amount}}</div>{{/if}}</div>{{/each}}</div>{{/if}}
-          {{if piece.type === 'table'}}<table class="doc-table">{{if piece.headers.length}}<thead><tr>{{each piece.headers cell}}<th>{{cell}}</th>{{/each}}</tr></thead>{{/if}}<tbody>{{each piece.rows row}}<tr>{{each row cell}}<td>{{cell}}</td>{{/each}}</tr>{{/each}}</tbody></table>{{/if}}
-          {{/each}}
-        </div>
-      </section>
-      {{/each}}
-      <footer class="common-foot">
-        <span>{{if !compactItem && pageTotal > 1}}第 {{pageNumber}}/{{pageTotal}} 页 · {{/if}}{{if pageNumber < pageTotal}}下一页：{{nextCommand}}{{else}}详细资料：#原神图鉴 {{name}} 详情{{/if}}</span>
-      </footer>
-  </main>
-</div>
+{{else}}<svg class="display-arch" viewBox="0 0 132 144" fill="none"><use href="#display-arch"/></svg>{{/if}}
+{{if w && w.art}}<img class="model{{if w.artIsIcon}} small{{/if}}" src="{{w.art}}">{{else if compact}}<img class="model" src="{{hero}}">{{else}}<span class="missing">✧</span>{{/if}}
+</div><div class="copy">
+{{else}}<div class="banner">{{if layout === 'document' && hero}}<img src="{{hero}}">{{/if}}<div>{{/if}}
+<h1 class="{{if name.length > 10}}long{{/if}}">{{name}}</h1>
+<div class="meta">{{if stars}}<span class="stars">{{'★'.repeat(stars)}}</span>{{/if}}{{if w}}<span class="weapon-type">{{w.type}}</span>{{else if layout==='artifact'}}<span>{{if artifactOverview.ranks.length>1}}{{artifactOverview.rarity}} · {{/if}}圣遗物套装</span>{{/if}}{{if unreleased}}<span class="beta">未实装 · 测试数据可能调整</span>{{/if}}</div>
+{{if layout === 'weapon'}}
+{{if description}}<p class="intro">{{description}}</p>{{/if}}
+{{if w.stats.length}}<div class="stats">{{each w.stats stat}}<div class="stat"><span>{{stat.label}}</span><b>{{stat.value}}</b></div>{{/each}}<div class="level">{{w.level}}</div></div>{{else}}<div class="meta">{{w.level}}</div>{{/if}}
+{{if w.effectSegments.length}}
+<section class="skill">
+  <h2 class="section-title"><svg viewBox="0 0 24 24"><use href="#star"/></svg>{{w.effectName || '武器效果'}}{{if w.refinementLabel}}<small class="rank-order">{{w.refinementLabel}}</small>{{/if}}</h2>
+  <p>{{each w.effectSegments seg}}{{if seg.hi}}<span class="hl">{{seg.t}}</span>{{else}}{{seg.t}}{{/if}}{{/each}}</p>
+</section>
 {{/if}}
-</div></body></html>
+</div></div>
+{{if w.growthBrief.length}}<section class="block matrix"><table class="numbers"><thead><tr><th>成长数值</th>{{each w.growthBrief row}}<th>{{row.level}}</th>{{/each}}</tr></thead><tbody>{{each w.stats stat i}}<tr><td>{{stat.label}}</td>{{each w.growthBrief row}}<td>{{row.values[i]}}</td>{{/each}}</tr>{{/each}}</tbody></table></section>{{/if}}
+{{if w.materialGroups.length}}<section class="block"><h2 class="section-title"><svg viewBox="0 0 24 24"><use href="#star"/></svg>突破材料{{if w.mora}}<small class="end">摩拉　<b>× {{w.mora}}</b></small>{{/if}}</h2>
+{{each w.materialGroups group}}<div class="material"><div class="source"><b>{{group.title}}</b><p>{{if group.weekday}}<em>{{group.weekday}}</em>{{/if}}{{group.source}}</p></div>
+<div class="tiers">{{each group.tierIcons tier}}<div class="tier">{{if tier.url}}<img src="{{tier.url}}" alt="{{tier.name}}">{{else}}<span class="absent">{{tier.name}}</span>{{/if}}<span>×</span>{{tier.count}}</div>{{/each}}</div></div>{{/each}}</section>{{/if}}
+{{else if layout === 'artifact'}}
+</div></div>
+<div class="pieces">{{each artifactOverview.pieces part}}<article class="piece"><div class="piece-art"><svg class="display-arch" viewBox="0 0 132 144" fill="none"><use href="#display-arch"/></svg>{{if part.url}}<img src="{{part.url}}">{{else}}<span class="missing">✧</span>{{/if}}</div><div><small>{{part.slot}}</small><b>{{part.name}}</b>{{if artifactOverview.pieces.length === 1 && part.desc}}<p>{{part.desc}}</p>{{/if}}</div></article>{{/each}}</div>
+{{each artifactOverview.effects effect}}<section class="bonus"><h2 class="section-title"><svg viewBox="0 0 24 24"><use href="#star"/></svg>{{effect.label}}</h2><p>{{each effect.segments seg}}{{if seg.hi}}<span class="hl">{{seg.t}}</span>{{else}}{{seg.t}}{{/if}}{{/each}}</p></section>{{/each}}
+{{else}}
+{{if !compact}}</div></div>{{/if}}
+<div class="doc">{{each sections section}}<section class="block{{if section.title==='介绍'}} introduction{{/if}}">
+{{if !compact || (section.title!=='基础资料' && section.title!=='介绍')}}<h2 class="section-title"><svg viewBox="0 0 24 24"><use href="#star"/></svg>{{section.title}}</h2>{{/if}}
+{{each section.blocks piece}}<div class="doc-block">
+{{if piece.type==='text'}}<p class="prose">{{piece.text}}</p>
+{{else if piece.type==='fields'}}<dl>{{each piece.rows row}}<div class="field"><dt>{{row.label}}</dt><dd>{{row.value}}</dd></div>{{/each}}</dl>
+{{else if piece.type==='image'}}{{if piece.url}}<div class="illustration"><img src="{{piece.url}}">{{if piece.caption}}<div>{{piece.caption}}</div>{{/if}}</div>{{/if}}
+{{else if piece.type==='materials'}}<div class="doc-mats">{{each piece.items item}}<div class="doc-mat">{{if item.url}}<img src="{{item.url}}">{{/if}}{{item.name}}{{if item.amount}}<b>× {{item.amount}}</b>{{/if}}</div>{{/each}}</div>
+{{else if piece.type==='table'}}<table>{{if piece.headers.length}}<thead><tr>{{each piece.headers cell}}<th>{{cell}}</th>{{/each}}</tr></thead>{{/if}}<tbody>{{each piece.rows row}}<tr>{{each row cell}}<td>{{cell}}</td>{{/each}}</tr>{{/each}}</tbody></table>{{/if}}
+</div>{{/each}}</section>{{/each}}</div>
+{{if compact}}</div></div>{{/if}}
+{{/if}}
+</main>
+<footer><svg class="footer-mark" viewBox="0 0 24 24"><use href="#star"/></svg><b>小火花 · 原神图鉴</b><div class="footline"></div>
+{{if pageNumber < pageTotal}}<span class="hint">{{if kind!=='item' && kind!=='beyonditem'}}{{pageNumber}} / {{pageTotal}}　{{/if}}下一页　{{nextCommand}}</span>{{else if !detail && (w || artifactOverview)}}<span class="hint">#原神图鉴 {{name}} 详情</span>{{else if version}}<span class="tag">VER. {{version}}</span>{{/if}}
+</footer></div></body></html>
