@@ -1,3 +1,4 @@
+import { teamMetrics } from '../utils/gsFolio.js'
 /**
  * 原神 #深渊配队
  * 从 miao-plugin fork 抄来的深渊配队建议，改用体力插件（毛玻璃）风格渲染。
@@ -213,6 +214,8 @@ function buildFloors(ret, avatarMap) {
       floor,
       teams: (teams || []).map((t) => ({
         count: Math.round(t.count || 0),
+        upCount: Math.round(t.up?.count || 0),
+        downCount: Math.round(t.down?.count || 0),
         up: toAvatars(t.up?.teamArr),
         down: toAvatars(t.down?.teamArr),
       })),
@@ -275,7 +278,7 @@ export class abyssTeam extends plugin {
     const theme = themeRaw === 'dark' ? 'dark' : 'light'
     const tplFile = pluginDir + '/resources/abyss_team/abyss_team.html'
 
-    const version = data.now_version || data.version || ''
+    const version = String(data.version || data.now_version || '').replace(/^当前版本[：:]\s*/, '')
     const renderData = {
       qq,
       qqname,
@@ -283,6 +286,7 @@ export class abyssTeam extends plugin {
       bgImage,
       theme,
       version,
+      metrics: teamMetrics(floors.flatMap(f => f.teams), true, hasCk, data.tips),
       hasCk,
       generatedAt: moment().format('MM-DD HH:mm'),
       lastUpdate: data.last_update || '',
@@ -293,7 +297,7 @@ export class abyssTeam extends plugin {
       tpl: 'abyss_team',
       tplFile,
       data: renderData,
-      baseScale: 2.0,
+      baseScale: 1.25,
       rem: true,
     })
   }

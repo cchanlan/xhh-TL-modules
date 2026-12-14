@@ -1,3 +1,4 @@
+import { weaponArt } from '../utils/gsFolio.js'
 /**
  * 小剧诗：个人通关关键关卡（第 3/6/8/10 幕 + 双圣牌）
  * 米游社 #剧诗 通关数据 + 队伍角色，样式对齐体力插件
@@ -334,6 +335,9 @@ export class miniRoleCombat extends plugin {
       )
     }
 
+    for (const stage of stages) for (const a of stage.avatars) {
+      if (a.weapon && !a.typeLabel) a.art = weaponArt(a.weapon.name)
+    }
     const stat = lvs.stat || {}
     const month = lvs.schedule?.start_date_time?.month
       || lvs.schedule?.month
@@ -373,7 +377,7 @@ export class miniRoleCombat extends plugin {
       tpl: 'mini_role_combat',
       tplFile,
       data: renderData,
-      baseScale: 1.8,
+      baseScale: 1.25,
       rem: true,
     })
   }

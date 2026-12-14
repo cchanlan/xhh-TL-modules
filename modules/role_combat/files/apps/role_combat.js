@@ -9,7 +9,7 @@ import { renderTpl } from '../utils/render.js'
 import { guardModule } from '../utils/modules.js'
 import { resolveTargetQq, resolveDisplayName } from '../utils/gsHelper.js'
 
-import { fetchIndex, fetchPhase, findIndexByMonth, giMonsterDb, aliothText } from '../utils/alioth.js'
+import { fetchIndex, fetchPhase, findIndexByMonth, giMonsterDb, monsterIconUrl, aliothText } from '../utils/alioth.js'
 
 const ELEMENT_MAP = {
   2: 'pyro', 3: 'hydro', 4: 'dendro', 5: 'electro', 6: 'cryo', 7: 'anemo', 8: 'geo',
@@ -166,9 +166,11 @@ function extractCharacters(raw = {}) {
 function extractMonsters(raw, monDb) {
   // 与 #版本剧诗 相同：Chambers.Configs → MP 怪物 ID，Arcana 为圣牌挑战。
   const stages = { 3: '第三幕', 6: '第六幕', 8: '第八幕', 10: '第十幕' };
+  const icons = new Map();
   const namesOf = ids => [...new Set(ids.map(id => {
     const name = aliothText(monDb.get(String(id))?.Name || '');
     if (!name) throw new Error(`Alioth 剧诗怪物名称缺失：${id}`);
+    icons.set(name, monsterIconUrl('gi', monDb.get(String(id))?.Icon));
     return name;
   }))];
   const monsters = [];
@@ -185,7 +187,7 @@ function extractMonsters(raw, monDb) {
     const ids = (a.Monsters || []).map(m => m.ID);
     if (ids.length) monsters.push({ stage: `圣牌挑战 ${['I', 'II', 'III', 'IV', 'V'][i] || i + 1}`, names: namesOf(ids) });
   });
-  return monsters;
+  return monsters.map(m => ({ ...m, enemies: m.names.map(name => ({ name, icon: icons.get(name) })) }));
 }
 
 async function loadRoleCombat(month) {
@@ -275,6 +277,7 @@ export class role_combat extends plugin {
 
     // 获取查询目标的角色列表并过滤
     let userAvatars = null;
+    let owned = new Map();
     let ckMissing = false;
     let queryUserName = targetName;
     let queryUserUid = targetUid;
@@ -299,7 +302,10 @@ export class role_combat extends plugin {
 
         // 合并开幕角色（确保开幕角色总是显示）
         const openingIds = data.opening.map(c => c.id);
-        const mergedAvatars = mergeStart(avatarRet, openingIds);
+        if (!Array.isArray(avatarRet) || !avatarRet.length) throw new Error('未读取到原神角色列表');
+        const avatars = avatarRet.map(a => ({ ...a, id: Number(a.id) }));
+        owned = new Map(avatars.map(a => [a.id, a]));
+        const mergedAvatars = mergeStart(avatars, openingIds);
 
         userAvatars = mergedAvatars.map(a => ({
           id: a.id,
@@ -368,8 +374,20 @@ export class role_combat extends plugin {
     const themeRaw = String(cfg.role_combat_theme || cfg.gs_all_abyss_theme || 'light').toLowerCase();
     const theme = themeRaw === 'dark' ? 'dark' : 'light';
     const tplFile = pluginDir + '/resources/role_combat/role_combat.html';
+    const decorate = c => {
+      const own = owned.get(c.id);
+      const trial = filterApplied && data.opening.some(a => a.id === c.id) && (!own || own.level < 80);
+      return { ...c, owned: !!own, trial, level: trial ? 80 : own?.level, cons: own?.cons };
+    };
+    // 特邀只在页首单列。个人可用总数仍按全部合资格角色统计。
+    const roster = data.elements.map(elem => ({ elem, label: ELEMENT_CN[elem],
+      members: filteredAvailable.filter(c => c.elem === elem).map(decorate) }));
     const renderData = {
       ...data,
+      opening: data.opening.map(decorate), invite: data.invite.map(decorate),
+      inviteOwned: data.invite.filter(c => owned.has(c.id)).length,
+      elementNames: ELEMENT_CN, roster,
+      rosterCount: roster.reduce((n, g) => n + g.members.length, 0),
       theme,
       available: filteredAvailable,
       monsters,
@@ -390,7 +408,7 @@ export class role_combat extends plugin {
       tpl: 'role_combat',
       tplFile,
       data: renderData,
-      baseScale: 1.5,
+      baseScale: 1.25,
       rem: true,
     });
   }

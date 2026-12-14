@@ -1,8 +1,34 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),base=path.join(root,'modules/sr_all_abyss/files/resources');const html=fs.readFileSync(base+'/all-abyss.html','utf8'),mobile=fs.readFileSync(base+'/all-abyss-mobile.html','utf8'),css=fs.readFileSync(base+'/sr_all_abyss.css','utf8');
-test('桌面仲裁Boss侧栏在真实Boss节点前，统计在节点后',()=>{const left=html.indexOf('<aside class="peak-side peak-boss-column">'),node=html.indexOf('<section class="sr-node"'),right=html.indexOf('<aside class="peak-side peak-summary-column">');assert.ok(left>=0&&left<node&&node<right);assert.match(css,/\.peak-feature-row\s*\{[^}]*grid-template-columns:\s*225rem minmax\(0, 1fr\) 265rem/);});
-test('侧栏用已有Boss与period数据，不新增猜测的战绩值',()=>{for(const x of ['peakBossCards[0]','bossCard.img || sec.bossImg','bossCard.name || sec.best || t.floorName','bossCard.star != null ? bossCard.star : sec.bossStars','peakPeriodCards[0]','each periodCard.rows r','periodCard.star != null ? periodCard.star : sec.star','periodCard.period','t.round'])assert.ok(html.includes(x),x);assert.ok(html.includes('Boss 轮次'));});
-test('有Boss阵容才搬信息栏，无Boss时仍保留原底部信息',()=>{assert.ok(html.includes("sec.key === 'peak' && sec.tiles.some(function(t) { return t.nodeLabel === 'Boss'; })"));assert.ok(html.includes("!peakHasBoss || (f.kind !== 'bossimg' && f.kind !== 'period')"));assert.ok(!html.includes('sec.tiles[0].nodeLabel'));});
-test('零星数与零轮次不得被当成缺值',()=>{assert.ok(html.includes('bossCard.star != null'));assert.ok(html.includes('periodCard.star != null'));assert.ok(html.includes('t.round != null'));assert.ok(!/bossCard\.star \|\||periodCard\.star \|\||t\.round \|\|/.test(html));});
-test('新CSS全部desktop限定，无侧栏独立底框阴影或固定内容高度',()=>{const extra=css.split('/* Desktop arbitration:')[1].split('*/')[1];assert.ok(extra);for(const rule of extra.split('}').filter(r=>r.includes('{')))assert.ok(rule.trim().startsWith('.sr-desktop'));assert.ok(!/box-shadow|background:|max-height:|overflow:\s*hidden/.test(extra));assert.ok(/overflow-wrap:\s*anywhere/.test(extra));});
-test('前三模式三列与仲裁精英三列保持，不用缩小全局字号',()=>{assert.ok(css.includes('.sr-desktop .sr-node-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }'));assert.ok(css.includes('.sr-desktop, .sr-desktop .stage { width: 1520rem; }'));assert.ok(css.includes('.sr-mobile,.sr-mobile .stage{width:760rem}'));assert.ok(!mobile.includes('peak-feature-row'));});
-test('二次元浅深主题、角色并排装备图标、Buff与补位字段均保留',()=>{for(const key of ['a.id','a.rank','av.cons','av.name','av.level','av.weapon.img','av.artisSet.imgs','sr-gear-slot','t.buff.desc','each sec.fillers f','f.chars','f.floors','f.bosses','f.rows'])assert.ok(html.includes(key),key);assert.ok(!html.includes('class="sr-talents"'));assert.ok(css.includes('--paper: rgba(255, 253, 255, .88)'));assert.ok(css.includes('--paper: rgba(18, 15, 38, .82)'));assert.ok(css.includes('.anime-ribbon'));});
+
+import { render, source } from './folio-render.mjs'
+import vm from 'node:vm'
+const app=source('sr_all_abyss','apps/allAbyssModule.js')
+const ctx=vm.createContext({lodash:{forEach:(xs,fn)=>xs.forEach(fn),sumBy:(xs,fn)=>xs.reduce((a,x)=>a+fn(x),0)},timeCalc:t=>t})
+vm.runInContext(app.slice(app.indexOf('function splitFloorName'),app.indexOf('function eachAbyssAvatar')).replace('export function buildSections','function buildSections'),ctx)
+const node = score=>({score,avatars:[{id:1,rank:0}],buff:{name:'增益',desc:'效果'}})
+const bossData={group:{upper_boss:{icon:'one.png'},lower_boss:{icon:'two.png'},tierce_boss:{icon:'three.png'}},floors:[{name:'难度四',node1:node(100),node3:node(300),roundNum:0}]}
+function show(data,mobile=false){
+ return render('sr_all_abyss',mobile?'all-abyss-mobile':'all-abyss',{sections:ctx.buildSections(data),avatars:{},mobile})
+}
+for (const mobile of [false,true]) test((mobile?'手机':'桌面')+'末日缺第二节点时，第三节点仍显示第三个 Boss',()=>{
+ const out=show({bossData},mobile)
+ assert.match(out,/总分 400[\s\S]*data-node="节点1"[\s\S]*one.png[\s\S]*100 分[\s\S]*data-node="节点3"[\s\S]*three.png[\s\S]*300 分/)
+ assert.doesNotMatch(out,/节点2|two.png/)
+ assert.match(out,/0 轮[\s\S]*0魂[\s\S]*增益[\s\S]*效果/)
+})
+test('三节点和三张 Boss 图配对，混沌和虚构不重复出场榜',()=>{
+ const full={...bossData,floors:[{...bossData.floors[0],node2:node(200)}]}
+ const out=show({bossData:full,chaosData:full,storyData:full})
+ assert.equal((out.match(/class="boss-icon"/g)||[]).length,3)
+ assert.equal((out.match(/class="node"/g)||[]).length,9)
+ assert.match(out,/one.png[\s\S]*two.png[\s\S]*three.png/)
+ assert.doesNotMatch(out,/出场角色|角色出场/)
+})
+test('仲裁王棋和骑士各占一个节点，缺王棋阵容不画空格',()=>{
+ const peakData={bossName:'将杀王棋',bossIcon:'king.png',bossAvatars:[{id:1}],bossRound:0,mobs:[1,2,3].map(index=>({index,name:'骑士'+index,avatars:[{id:index}]}))}
+ assert.match(show({peakData}),/--cols:4[\s\S]*king.png[\s\S]*0 轮[\s\S]*骑士3/)
+ const partial=show({peakData:{...peakData,bossAvatars:[]}})
+ assert.match(partial,/--cols:3/)
+ assert.doesNotMatch(partial,/king.png|data-node="Boss"/)
+ assert.equal(ctx.buildSections({peakData:{mobs:[]}}).length,0)
+})

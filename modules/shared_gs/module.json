@@ -11,7 +11,11 @@
   "requiresMiao": true,
   "sourceFiles": [
     "utils/gsHelper.js",
-    "utils/yshelperApi.js"
+    "utils/yshelperApi.js",
+    "resources/folio/base.css",
+    "resources/folio/sky.html",
+    "utils/gsFolio.js",
+    "resources/folio/cards.css"
   ],
   "minCoreVersion": "2.1.0",
   "minNodeVersion": "18.17.0"

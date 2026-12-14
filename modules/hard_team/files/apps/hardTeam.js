@@ -1,3 +1,4 @@
+import { teamMetrics } from '../utils/gsFolio.js'
 /**
  * 原神 #危战配队
  * 幽境危战出场配队建议，改用体力插件（毛玻璃）风格渲染。
@@ -172,7 +173,7 @@ function buildSections(ret, avatarMap) {
       roles: toAvatars(t.ids),
     }))
     if (!teams.length) continue
-    sections.push({ label: h.label, cls: h.cls, teams })
+    sections.push({ size: new Set(teams.flatMap(t => t.roles.map(a => a.id))).size, label: h.label, cls: h.cls, teams })
   }
   return sections
 }
@@ -230,7 +231,7 @@ export class hardTeam extends plugin {
     const theme = themeRaw === 'dark' ? 'dark' : 'light'
     const tplFile = pluginDir + '/resources/hard_team/hard_team.html'
 
-    const version = data.now_version || data.version || ''
+    const version = String(data.version || data.now_version || '').replace(/^当前版本[：:]\s*/, '')
     const renderData = {
       qq,
       qqname,
@@ -238,6 +239,7 @@ export class hardTeam extends plugin {
       bgImage,
       theme,
       version,
+      metrics: teamMetrics(sections.flatMap(s => s.teams), false, hasCk, data.tips),
       hasCk,
       generatedAt: moment().format('MM-DD HH:mm'),
       lastUpdate: data.last_update || '',
@@ -249,7 +251,7 @@ export class hardTeam extends plugin {
       tpl: 'hard_team',
       tplFile,
       data: renderData,
-      baseScale: 2.0,
+      baseScale: 1.25,
       rem: true,
     })
   }

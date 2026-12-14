@@ -1,40 +1,18 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<link rel="stylesheet" href="{{ppath}}hold_rate/hold_rate.css?v=20261122-account-identity">
-<style>html { font-size: {{scalePx}}px; }</style>
-</head>
-<body class="theme-{{theme}}">
-<div class="stage" id="container" {{if bgImage}}style="background-image: url('{{bgImage}}');"{{/if}}>
-<main class="atlas">
-<div class="anime-ribbon"></div><span class="anime-corner tl" aria-hidden="true"></span><span class="anime-corner tr" aria-hidden="true"></span><span class="anime-corner bl" aria-hidden="true"></span><span class="anime-corner br" aria-hidden="true"></span>
-<svg class="anime-deco" viewBox="0 0 330 185" fill="none" aria-hidden="true"><circle cx="280" cy="24" r="130" stroke="currentColor" stroke-opacity="0.14" stroke-width="1.5" stroke-dasharray="6 6"/><circle cx="280" cy="24" r="88" stroke="currentColor" stroke-opacity="0.18" stroke-width="1.2"/><path d="M180 38 L184 48 L194 52 L184 56 L180 66 L176 56 L166 52 L176 48 Z" fill="currentColor" fill-opacity="0.34"/><path d="M136 18 L138 23 L143 25 L138 27 L136 32 L134 27 L129 25 L134 23 Z" fill="#8252e6" fill-opacity="0.40"/></svg>
-<header class="masthead">
-<div class="brand-line"><span>小火花 <i>/</i> 原神角色名册</span><span>深渊参与者 · 角色持有比例</span></div>
-<div class="cover">
-<div class="cover-copy"><p class="eyebrow">CHARACTER OWNERSHIP / GENSHIN IMPACT</p><h1>角色持有率</h1><p class="subtitle">按星级查角色，按比例看持有</p><div class="account"><img class="account-avatar" src="https://q1.qlogo.cn/g?b=qq&s=640&nk={{qq}}" alt=""><div class="account-copy"><strong class="account-name">{{qqname}}</strong><span class="account-uid">UID {{uid || '未绑定'}}</span></div></div></div>
-<div class="collection">{{if hasCk}}<span class="collection-label">我的持有 · 榜单内角色</span><div class="collection-count"><b>{{ownedCount}}</b><span>/ {{total}}</span></div><span class="collection-status">已持有 {{ownedCount}}/{{total}}</span>{{else}}<span class="collection-label">榜单角色</span><div class="collection-count"><b>{{total}}</b><span>位</span></div><span class="collection-status">通用榜(未绑定CK)</span>{{/if}}</div>
-</div>
-<div class="metadata">{{if version}}<span class="version">版本 {{version}}</span>{{/if}}<span>获取 {{generatedAt}}</span>{{if lastUpdate}}<span>更新 {{lastUpdate}}</span>{{/if}}<span class="source">提瓦特小助手</span></div>
-</header>
-<section class="guide"><div class="guide-heading"><h2>统计说明</h2><span>持有率 ≠ 出场率</span></div><ul><li>数据来自<strong>提瓦特小助手</strong>，为「参与本期深渊统计玩家」中的角色持有比例</li><li>按<strong>星级</strong>分组，组内按<strong>持有率</strong>从高到低排序</li>{{if hasCk}}<li>高亮为你<strong>已持有</strong>的角色，半透明为<strong>暂未持有</strong></li>{{else}}<li>绑定 CK 后可标记你已持有 / 未持有的角色</li>{{/if}}</ul></section>
-{{each groups g}}
-<section class="catalog-group star-{{g.star}}" data-star="{{g.star}}">
-<header class="group-heading"><div class="group-title"><span class="star-label">{{g.star}}★</span><h2>角色</h2><span class="group-count">共 {{g.count}} 名</span></div>{{if hasCk}}<span class="group-owned">已持有 <b>{{g.chars.filter(function(c) { return c.owned; }).length}}</b> / {{g.count}}</span>{{/if}}</header>
-<div class="ownership-list">
-{{each g.chars c}}
-<div class="ownership-row {{if hasCk}}{{if c.owned}}owned{{else}}unowned{{/if}}{{/if}}" data-owned="{{hasCk ? (c.owned ? 'owned' : 'unowned') : 'unknown'}}" data-star="{{c.star}}">
-<div class="portrait">{{if c.face}}<img src="{{c.face}}" alt="">{{else}}<span class="portrait-placeholder">?</span>{{/if}}{{if hasCk}}{{if c.owned}}<span class="owned-mark">✓</span>{{/if}}{{/if}}</div>
-<div class="entry-copy"><div class="entry-heading"><strong class="role-name">{{c.name}}</strong><span class="hold-rate">{{c.rateText}}<small>%</small></span></div><div class="entry-detail"><div class="rate-track"><i class="rate-fill" style="width: {{c.rate < 0 ? 0 : c.rate > 100 ? 100 : c.rate}}%;"></i></div>{{if hasCk}}{{if !c.owned}}<span class="ownership-status">未持有</span>{{/if}}{{/if}}</div></div>
-</div>
-{{/each}}
-</div>
-</section>
-{{/each}}
-{{if !groups.length}}<p class="empty-state">暂无可用的角色持有率数据</p>{{/if}}
-<footer class="colophon"><span>小火花体力小组件 · 角色持有率 · 数据仅供参考</span><b>小火花</b></footer>
-</main>
-</div>
-</body>
-</html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<style>html{font-size:{{scalePx || 1}}px}</style>
+<link rel="stylesheet" href="{{ppath}}folio/base.css">
+<link rel="stylesheet" href="{{ppath}}hold_rate/hold_rate.css"></head>
+<body class="theme-{{theme || 'light'}} hold"><main id="container">
+{{if bgImage}}<div class="scene" style="background-image:url('{{bgImage}}')"></div>{{/if}}
+{{include tplFile.replace(/[^/\\]+[/\\][^/\\]+$/, 'folio/sky.html')}}
+<header><svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2"><circle cx="28" cy="28" r="20" stroke-dasharray="26 5.416" transform="rotate(8 28 28)"/><path fill="currentColor" stroke="none" d="M28 0l5 18 10-5-5 10 18 5-18 5 5 10-10-5-5 18-5-18-10 5 5-10L0 28l18-5-5-10 10 5Z"/><path fill="#ffefbc" stroke="none" d="M28 12l4 12 12 4-12 4-4 12-4-12-12-4 12-4Z"/></svg><div><div class="wordmark">提瓦特名册</div><div class="en">TEYVAT ARCHIVE</div></div><div class="period">{{version || '本期'}} <svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg><b>持有统计</b></div></header>
+<div class="top"><div><h1>角色持有率</h1><div class="kicker">百分比为深渊统计样本中的持有率</div></div><div class="account"><img src="https://q1.qlogo.cn/g?b=qq&amp;s=640&amp;nk={{qq}}" alt=""><div><b>{{qqname}}</b><div class="uid">UID {{uid || '未绑定'}}</div></div></div></div>
+<div class="metrics">{{each metrics metric i}}<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
+{{if i===0}}<path d="M20 4L37 13 20 22 3 13zM4 20l16 9 16-9M4 27l16 9 16-9"/>
+{{else if i===1}}<path d="M12 33v-4a8 8 0 0 1 16 0v4M3 31v-4a7 7 0 0 1 8-7m18 0a7 7 0 0 1 8 7v4"/><circle cx="20" cy="11" r="6.4"/><path d="M9 16a5 5 0 1 1 0-10m22 10a5 5 0 1 0 0-10"/>
+{{else if i===2}}<path d="M20 3l14 6v10q-1 11-14 18Q7 30 6 19V9zM13 19l5 5 10-11"/>
+{{else if metric[0]==='未持有'}}<circle cx="20" cy="20" r="15"/><path d="M12 20h16"/>
+{{else}}<path d="M4 34h32M7 29V18h5v11m6 0V6h5v23m6 0V12h5v17"/>{{/if}}
+</svg><div><span>{{metric[0]}}</span><strong>{{metric[1]}} <small>{{metric[2]}}</small></strong></div></div>{{/each}}</div>
+{{each groups g}}<section class="stage {{g.star == 4 ? 'down' : 'up'}}"><div class="stageheader"><h2 class="chapter"><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg>{{g.star == 5 ? '五星角色' : '四星角色'}}</h2><div class="rule"></div><div class="extra">{{if hasCk}}已持有 {{g.chars.filter(function(c){ return c.owned }).length}} / {{g.count}}{{else}}共 {{g.count}} 位{{/if}}</div></div><div class="roster">{{each g.chars a}}<article class="entry {{hasCk && !a.owned ? 'absent' : ''}}"><div class="portrait {{a.star == 4 ? 'four' : 'five'}}"><svg class="tracery" viewBox="0 0 132 144" fill="none"><use href="#display-arch"/></svg>{{if a.face}}<img class="face" src="{{a.face}}" alt="{{a.name}}">{{else}}<span>?</span>{{/if}}
+{{if hasCk}}{{if a.owned}}<span class="check"><svg width="16" height="16" viewBox="0 0 20 20"><path d="M3 10l4.5 4.5L17 5" stroke="#fff" fill="none" stroke-width="3.1" stroke-linecap="round" stroke-linejoin="round"/></svg></span>{{else}}<span class="absent-mark">未持有</span>{{/if}}{{/if}}</div><h3>{{a.name}}</h3><div class="percent">{{a.rateText}}<small>%</small></div><div class="track"><div style="width:{{a.rate < 0 ? 0 : a.rate > 100 ? 100 : a.rate}}%"></div></div></article>{{/each}}</div></section>{{/each}}<div class="note"><b>持有说明</b>{{if !hasCk}}当前为通用榜，不标记个人持有情况。{{else}}绿色勾选为你已持有的角色。{{/if}}按星级分组，组内按参与深渊统计的玩家持有率降序排列。</div><footer><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg><b>小火花 · 角色持有率</b><div class="bar"></div><span class="stamp">获取 {{generatedAt}}　提瓦特小助手 {{lastUpdate}}</span></footer></main></body></html>

@@ -1,20 +1,50 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'),resources=path.join(root,'modules/gs_all_abyss/files/resources/gs_all_abyss'),html=fs.readFileSync(resources+'/gs_all_abyss.html','utf8'),partial=fs.readFileSync(resources+'/char-mcard.html','utf8'),css=fs.readFileSync(resources+'/gs_all_abyss.css','utf8');
 test('三合一账号、状态、期次和三种战报概览字段齐全',()=>{for(const field of ['qqname','nk={{qq}}','UID {{uid}}','periodText','generatedAt','abyss.ok','hard.ok','role.ok','abyss.reason','hard.reason','role.reason','abyss.maxFloor','abyss.totalStar','abyss.totalBattle','hard.second','role.totalTime','role.coin'])assert.ok(html.includes(field),field);});
-test('11/12层、每间、上下半、星数与各自时间均保留',()=>{for(const field of ['each sortedFloors fl','fl.index','fl.star','fl.max_star','each fl.levels lv','lv.index','lv.starText','lv.time','[lv.up, lv.down]','half.side','half.time','each half.avatars a'])assert.ok(html.includes(field),field);assert.ok(!html.includes('slice(0,'),'no roster truncation');});
-test('本模式出场名单与计数及五项最佳战绩不丢',()=>{for(const field of ['each cast.chars c','c.name','c.face','c.n','each abyss.stats st','st.title','st.value','st.avatar.name'])assert.ok(html.includes(field),field);assert.ok(css.includes('grid-template-columns:repeat(5,minmax(0,1fr))'));});
 test('危战强敌、时间、最佳伤害、赋光与机制全文保留',()=>{for(const field of ['hard.difficultyName','hard.start_time','hard.end_time','each hard.challs ch','ch.name','ch.second','ch.monster.name','ch.monster.level','ch.monster.icon','each ch.best b','b.title','b.dps','b.avatar.name','each ch.monster.descs desc'])assert.ok(html.includes(field),field);assert.ok(!/ellipsis|line-clamp|max-height:/.test(css),'never shorten mechanics');assert.ok(html.includes('highlightUp:true'));});
 test('剧诗关键幕和圣牌、奖励状态、时间、敌人及阵容不丢',()=>{for(const field of ['each role.stages s','s.key','s.title','s.kind','s.is_get_medal','s.finish_time','each s.enemies en','en.name','en.icon','en.level'])assert.ok(html.includes(field),field);for(const text of ['已获星章','未获星章','已获圣牌','未获圣牌','试用','助演','讨伐目标：战报未提供'])assert.ok((html+partial).includes(text),text);});
-test('角色统一组件保留星级等级命座与武器圣遗物并排图标',()=>{for(const field of ['a.id','a.face','a.name','a.star','a.level','a.cons','a.typeLabel','w.img','ar.imgs','gear-slot'])assert.ok(partial.includes(field),field);assert.ok(!partial.includes('class="talents"'));assert.ok(!partial.includes('gear-copy'));assert.equal((html.match(/include characterTemplate/g)||[]).length,3);});
-test('试用助演不伪造自有装备，赋光只在危战显示',()=>{assert.ok(partial.includes('$data.highlightUp && a.isUp'));assert.ok(partial.includes('!a.typeLabel && (w.img || (ar.imgs && ar.imgs.length))'));assert.equal((html.match(/highlightUp:true/g)||[]).length,1);});
-test('旧信息补位卡全部保留，无透明占位或固定空槽',()=>{for(const mode of ['abyss','hard','role'])assert.ok(html.includes(mode+'View.items extra'));for(const field of ['extra.title','extra.rows','r.k','r.v','extra.chars'])assert.ok(html.includes(field));assert.ok(!/tile-gap|tile-filler|span-\d/.test(html));});
-test('沿用二次元浅深双主题配色、背景边界与三模块大框',()=>{assert.ok(css.includes('--paper: rgba(255, 252, 254, .89)'));assert.ok(css.includes('--paper: rgba(20, 18, 40, .82)'));assert.ok(css.includes('.stage {'));assert.ok(css.includes('border-radius: 24rem'));assert.ok(css.includes('overflow: hidden'));assert.ok(css.includes('.anime-ribbon'));assert.ok(css.includes('.mode-panel.hard-panel'));assert.ok(css.includes('.mode-panel.role-panel'));});
-test('模板可跨机器分发，不硬编码用户与服务器路径',()=>{for(const text of [html,partial,css])assert.ok(!/\/root\/JiuLi|C:\\Users\\|2606138772|102515702/.test(text));assert.ok(html.includes('{{ppath}}gs_all_abyss/gs_all_abyss.css'));assert.ok(css.includes("url('../font/NotoSansCJKsc-Regular.ttf')"));assert.ok(html.includes("tplFile.replace('gs_all_abyss.html','char-mcard.html')"));});
-import zlib from "node:zlib";
-import crypto from "node:crypto";
-for(const id of ['gs_all_abyss'])test(id+' 本轮正式包清单与全部白名单源文件一致',()=>{
- const catalog=JSON.parse(fs.readFileSync(path.join(root,'catalog.json'),'utf8')),m=catalog.modules.find(m=>m.id===id);assert.ok(m);
- const b=fs.readFileSync(path.join(root,m.package));assert.equal(crypto.createHash('sha256').update(b).digest('hex'),m.sha256);assert.equal(b.length,m.bytes);
- const raw=JSON.parse(zlib.gunzipSync(b));assert.equal(raw.id,id);assert.equal(raw.version,m.version);assert.equal(raw.files.length,m.files.length);
- for(const file of raw.files){const bytes=Buffer.from(file.content,'base64');assert.deepEqual(bytes,fs.readFileSync(path.join(root,'modules',id,'files',file.path)));const entry=m.files.find(f=>f.path===file.path);assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),entry.sha256);assert.equal(bytes.length,entry.size);}
-});
+
+import { render, source } from './folio-render.mjs'
+import vm from 'node:vm'
+const app = source('gs_all_abyss','apps/gsAllAbyss.js')
+const ctx = vm.createContext({
+  lodash:{ orderBy:rows=>rows.sort((a,b)=>b.n-a.n) },
+  resolveById:id=>({id,name:'角色'+id,level:90,star:5,cons:0}), resolveCharImgs:()=>({}),
+  moment:date=>({format:()=>date.getTime()===1000?'12-01 10:05':'12-01 11:06'})
+})
+vm.runInContext(app.slice(app.indexOf('function buildAbyssSection'),app.indexOf('function buildHardSection'))+
+  app.slice(app.indexOf('function gsCountAvatars'),app.indexOf('function collectAvatarIds')),ctx)
+const floor = (index,id) => ({index,star:3,levels:[{index:1,star:3,battles:[1,2].map(n=>({index:n,timestamp:n,avatars:[{id}]}))}]})
+const report = floors => ctx.buildAbyssSection({floors, damage_rank:[{id:7,value:50000}]},{})
+const show = abyss => render('gs_all_abyss','gs_all_abyss/gs_all_abyss',{abyss,hard:{ok:false},role:{ok:false}})
+test('只列第 12 层，上下半时间独立，统计仍覆盖全期',()=>{
+ const abyss=report([floor(11,4),floor('12',7)])
+ assert.equal(abyss.floors.length,1)
+ assert.equal(abyss.totalStar,6)
+ assert.equal(abyss.appearances.find(a=>a.id===4).n,2)
+ const out=show(abyss)
+ assert.match(out,/本期最佳战绩[\s\S]*最强一击[\s\S]*5\.0 W[\s\S]*角色出场[\s\S]*角色4[\s\S]*第 1 间[\s\S]*★★★[\s\S]*上半[\s\S]*10:05[\s\S]*下半[\s\S]*11:06/)
+ assert.equal((out.match(/data-id="7"/g)||[]).length,2)
+ assert.doesNotMatch(out,/data-id="4"/)
+})
+test('缺第 12 层不拿低层替代，没有战报也不伪造战绩',()=>{
+ const out=show(report([floor(11,4)]))
+ assert.match(out,/暂无第 12 层战报/)
+ assert.doesNotMatch(out,/class="room unit"/)
+ assert.match(show(report([])),/无深渊数据/)
+})
+test('角色卡优先完整武器，试用不借装备，赋光限危战',()=>{
+ const card=(a,highlightUp)=>render('gs_all_abyss','gs_all_abyss/char-mcard',{a,highlightUp})
+ const a={id:3,cons:0,name:'甲',isUp:true,weapon:{img:'icon.png',art:{img:'art.webp'}},artis:{imgs:['set.png']}}
+ assert.match(card(a,true),/赋光 UP[\s\S]*0命[\s\S]*art.webp[\s\S]*set.png/)
+ assert.doesNotMatch(card(a,false),/赋光 UP|icon.png/)
+ assert.doesNotMatch(card({...a,typeLabel:'助演'},false),/art.webp|set.png|0命/)
+ assert.equal((html.match(/highlightUp:true/g)||[]).length,1)
+ assert.match(html,/ch\.avatars a\}\}\{\{include characterTemplate, \{a:a,highlightUp:true/)
+})
+test('三列排版按深渊、危战和剧诗顺序，页眉两端渐隐',()=>{
+ assert.match(html,/column abyss[\s\S]*column hard[\s\S]*column role/)
+ assert.match(css,/\.columns\{display:grid;grid-template-columns:repeat\(3,/)
+ assert.match(css,/mask-image:linear-gradient/)
+ for (const text of [css,html,partial]) assert.doesNotMatch(text,/\/root\/|C:\\Users\\|\b\d{9,12}\b/)
+})

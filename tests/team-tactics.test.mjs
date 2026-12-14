@@ -18,18 +18,26 @@ for(const id of ['abyss_team','hard_team']) {
   assert.deepEqual(raw.files.map(f=>f.path).sort(),meta.sourceFiles.slice().sort());
   for(const f of raw.files){const b=Buffer.from(f.content,'base64');assert.deepEqual(b,fs.readFileSync(path.join(base,'files',f.path)));const info=module.files.find(i=>i.path===f.path);assert.equal(hash(b),info.sha256);assert.equal(b.length,info.size);}
  });
- test(id+' 原有角色信息、身份、统计说明及分区全部保留',()=>{
-  for(const field of ['qq','qqname','hasCk','version','generatedAt','lastUpdate','bgImage','team.count','a.name','a.face','a.star','a.level','a.cons','a.owned'])assert.ok(html.includes(field),field);
-  for(const word of ['配队说明','提瓦特小助手','次出场','未持有','暂无','通用榜(未绑定CK)','已按本人练度排序','数据仅供参考','小火花体力小组件'])assert.ok(html.includes(word),word);
-  if(id==='abyss_team'){for(const field of ['floors','fl.floor','team.up','team.down'])assert.ok(html.includes(field));assert.ok(!/第\s*11\s*层|实战记录|floor11/.test(html));}
-  else{for(const field of ['sections','sec.label','sec.cls','team.roles','tips'])assert.ok(html.includes(field));}
- });
- test(id+' 保持二次元浅深圆角配色、背景边界及相对资源路径',()=>{
-  const stage=css.match(/\.stage \{([^}]+)\}/)[1];assert.match(stage,/width: 1020rem/);assert.match(stage,/border-radius: 24rem/);assert.match(stage,/overflow: hidden/);
-  assert.match(css,/body\.theme-dark\s*\{/);
-  assert.match(css,/\.tactics \{[^}]*border-radius: 18rem/);
-  assert.ok(css.includes('.anime-ribbon'));
-  assert.match(css,/url\('\.\.\/font\/NotoSansCJKsc-Regular\.ttf'\)/);assert.ok(html.includes('{{ppath}}'+id+'/'+id+'.css'));
-  for(const text of [html,css])assert.ok(!/file:\/\/\/root\/|C:\\Users\\|\/root\/JiuLi|2606138772/.test(text),'no private paths or account');
- });
+ test(id+' 角色、账号、期次、统计来源齐全',()=>{
+  for(const field of ['qq','qqname','uid','hasCk','version','generatedAt','lastUpdate','bgImage','t.count','a.name','a.face','a.star','a.level','a.cons','a.owned','配队说明','提瓦特小助手','通用榜']) assert.ok(html.includes(field),field)
+  assert.ok(html.includes('{{ppath}}'+id+'/'+id+'.css'))
+  assert.doesNotMatch(css,/\/root\/|C:\\Users\\/)
+ })
 }
+import {render} from './folio-render.mjs'
+const party = prefix => Array.from({length:4}, (_, i) => ({ name:prefix+i, star:5, owned:i!==3, level:90, cons:0 }))
+const team = { count:4, upCount:6, downCount:4, up:party('甲'), down:party('乙'), roles:party('丙') }
+test('深渊每组实际渲染上下半各四人，两个半场出场次数独立',()=>{
+ const out=render('abyss_team','abyss_team/abyss_team',{floors:[{floor:12,teams:[team]}],hasCk:true})
+ assert.equal((out.match(/class="actor /g)||[]).length,8)
+ for (const a of [...team.up,...team.down]) assert.ok(out.includes(a.name))
+ assert.match(out.replace(/<[^>]*>/g, ''),/上半阵容[\s\S]*?出场 6 次[\s\S]*甲3[\s\S]*下半阵容[\s\S]*?出场 4 次[\s\S]*乙3/)
+ assert.equal((out.match(/>未持有</g)||[]).length,2)
+ assert.match(out,/>0命</)
+})
+test('危战通用榜按分区展示四人，不标记未持有',()=>{
+ const out=render('hard_team','hard_team/hard_team',{sections:[{label:'上半区',cls:'up',size:4,teams:[team]}],tips:'有效样本 3 份',hasCk:false})
+ assert.equal((out.match(/class="actor /g)||[]).length,4)
+ for (const word of ['上半区','丙3','通用榜','有效样本 3 份']) assert.ok(out.includes(word),word)
+ assert.doesNotMatch(out,/>未持有<|>0命</)
+})

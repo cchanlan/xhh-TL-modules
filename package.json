@@ -5,5 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs"
+  },
+  "devDependencies": {
+    "art-template": "4.13.2"
   }
 }

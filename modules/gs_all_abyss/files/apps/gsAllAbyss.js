@@ -1,7 +1,8 @@
+import { weaponArt } from '../utils/gsFolio.js'
 /**
  * 原神 #全部深渊
  * 合并：深境螺旋 + 幽境危战 + 小剧诗关键关（3/6/8/10 + 圣牌）
- * 渲染风格对齐体力插件（Tl 毛玻璃）
+ * 战绩手册：只列十二层阵容，保留全期统计
  *
  * 命令：#全部深渊 / 全部深渊
  * 支持 @某人 查询对方数据（头像/昵称显示被@的人）
@@ -91,6 +92,7 @@ function resolveById(id, avatarDataMap = {}, extra = {}) {
       affix: ow.affix,
       star: ow.star,
       img: faceUrl(wImg),
+      art: weaponArt(ow.name),
     }
   }
 
@@ -118,7 +120,7 @@ function resolveById(id, avatarDataMap = {}, extra = {}) {
     star,
     level,
     elem,
-    cons: cons == null || cons === '' ? 0 : cons,
+    cons: cons == null || cons === '' ? null : cons,
     typeLabel: extra.typeLabel || '',
     weapon,
     artis,
@@ -167,23 +169,14 @@ function isKeyRound(round) {
   return [3, 6, 8, 10].includes(Number(round.round_id))
 }
 
-/** 深境螺旋：图二布局（大卡 8 人 + 三间小头像），风格仍用体力卡片 */
-function buildAbyssSection(resAbyss, avatarDataMap, { showAllHigh = true } = {}) {
+/** 十二层按间展示。出场统计与米游社全期最佳分开计算。 */
+function buildAbyssSection(resAbyss, avatarDataMap) {
   if (!resAbyss || !Array.isArray(resAbyss.floors) || !resAbyss.floors.length) {
     return { ok: false, reason: '无深渊数据' }
   }
-  let floors = resAbyss.floors.slice()
-  // 仅展示 11-12 层（去掉 9/10 层）
-  const high = floors.filter(f => Number(f.index) >= 11)
-  if (high.length) {
-    if (showAllHigh) floors = high
-    else floors = [high.reduce((a, b) => (Number(a.index) >= Number(b.index) ? a : b))]
-  } else {
-    floors = []
-  }
-  // 12 层在上、11 层在下（层数从高到低）
-  floors = floors.sort((a, b) => Number(b.index) - Number(a.index))
-
+  const floors = resAbyss.floors.filter(f => Number(f.index) === 12)
+  const appearances = gsCountAvatars(resAbyss.floors.flatMap(f => (f.levels || []).flatMap(lv =>
+    (lv.battles || []).map(b => (b.avatars || []).map(a => resolveById(a.id || a.avatar_id, avatarDataMap, a))))))
   const floorList = floors.map(floor => {
     const levels = (floor.levels || []).map(level => {
       const battles = (level.battles || []).map(battle => {
@@ -201,8 +194,8 @@ function buildAbyssSection(resAbyss, avatarDataMap, { showAllHigh = true } = {})
         }
         return { side, avatars, time }
       })
-      const up = battles.find(b => b.side === '上半') || battles[0] || null
-      const down = battles.find(b => b.side === '下半') || battles[1] || null
+      const up = battles.find(b => b.side === '上半') || null
+      const down = battles.find(b => b.side === '下半') || null
       const starNum = Number(level.star ?? 0) || 0
       const starText = '★'.repeat(Math.min(3, Math.max(0, starNum))) + '☆'.repeat(Math.max(0, 3 - starNum))
       return {
@@ -216,42 +209,7 @@ function buildAbyssSection(resAbyss, avatarDataMap, { showAllHigh = true } = {})
       }
     })
 
-    // 12 层大卡：左右两框 = 展示间上半 / 下半
-    // 优先最后一间（通常满配）；若空则取人数最多的一间
-    let lineupUp = []
-    let lineupDown = []
-    let bestCount = -1
-    for (const lv of levels) {
-      const upA = lv?.up?.avatars || []
-      const downA = lv?.down?.avatars || []
-      const total = upA.length + downA.length
-      if (total > bestCount) {
-        bestCount = total
-        lineupUp = upA
-        lineupDown = downA
-      }
-    }
-    const lastLv = levels[levels.length - 1] || levels[0]
-    const lastUp = lastLv?.up?.avatars || []
-    const lastDown = lastLv?.down?.avatars || []
-    if (lastUp.length + lastDown.length >= bestCount) {
-      lineupUp = lastUp
-      lineupDown = lastDown
-    }
-    const floorIndex = Number(floor.index) || 0
-
-    return {
-      index: floorIndex,
-      star: floor.star ?? 0,
-      max_star: floor.max_star ?? 9,
-      levels,
-      // 仅 11 层：顶部上/下半队大卡 + 底部 1/2/3 间小头像
-      // 12 层：恢复 3 间上下半布局
-      useSplitLineup: floorIndex === 11,
-      lineupUp,
-      lineupDown,
-      lineup: [ ...lineupUp, ...lineupDown ],
-    }
+    return { index: 12, star: floor.star ?? 0, max_star: floor.max_star ?? 9, levels }
   })
 
   // 深渊战绩条（米游社 rank）
@@ -312,10 +270,10 @@ function buildAbyssSection(resAbyss, avatarDataMap, { showAllHigh = true } = {})
       : (resAbyss.schedule_id ? String(resAbyss.schedule_id) : ''),
     maxFloor: resAbyss.max_floor || '-',
     totalBattle: resAbyss.total_battle_times ?? '-',
-    totalStar: resAbyss.total_star ?? floorList.reduce((s, f) => s + (Number(f.star) || 0), 0),
+    totalStar: resAbyss.total_star ?? resAbyss.floors.reduce((s, f) => s + (Number(f.star) || 0), 0),
     floors: floorList,
     stats,
-    onlyTop: !showAllHigh,
+    appearances,
   }
 }
 
@@ -471,14 +429,6 @@ function buildRoleSection(lvs, avatarDataMap) {
   }
 }
 
-/* ==================== 模块网格 ====================
- * 12 栅格：深渊的「间 / 半区队伍」是 8 人一格（span 6，半行），
- * 危战和剧诗是 4 人一格（span 4，三分之一行）。
- * 每个模式的 span 总和补齐到 12 的整数倍，所以每行都是满的，
- * 格子的上下左右边界都落在同一套栅格线上。跟星铁四合一同一套规则。
- */
-const GS_SPAN = 12
-
 function gsCountAvatars(lists) {
   const hit = {}
   for (const list of lists) {
@@ -491,138 +441,6 @@ function gsCountAvatars(lists) {
     }
   }
   return lodash.orderBy(Object.values(hit), ['n'], ['desc']).slice(0, 10)
-}
-
-// 按行铺格：信息卡靠左、战绩格靠右，最后一行用透明占位补齐
-function gsLayout(tiles, fillers, unit) {
-  const items = []
-  const fq = [...fillers]
-  let used = 0
-  const push = x => { items.push(x); used = (used + x.span) % GS_SPAN }
-  if (fq.length) push(fq.shift())
-  for (const t of tiles) {
-    while (fq.length && used !== 0 && used + t.span > GS_SPAN) push(fq.shift())
-    if (used !== 0 && used + t.span > GS_SPAN) push({ gap: true, span: GS_SPAN - used })
-    push(t)
-  }
-  while (fq.length) push(fq.shift())
-  if (used !== 0) push({ gap: true, span: GS_SPAN - used })
-  return items
-}
-
-function gsFillers(need, unit, cards) {
-  const out = []
-  for (const c of cards) {
-    if (out.length * unit >= need) break
-    if (c) out.push({ ...c, span: unit, filler: true })
-  }
-  return out
-}
-
-function buildGsSections({ abyss, hard, role }) {
-  const sections = []
-
-  if (abyss?.ok) {
-    // 主人指定的排法：一层就是一个大框，框里按间号从上到下排 3 间，层标题只出现一次。
-    // 第一行左边是本模式出场、右边是本期战绩；往下左列排低层、右列排高层，
-    // 所以 11 层和 12 层左右并排，各自的间号横着对齐。
-    const lists = []
-    const floorTiles = []
-    for (const fl of lodash.sortBy(abyss.floors || [], 'index')) {
-      const levels = fl.levels || []
-      for (const lv of levels) lists.push(lv.up?.avatars, lv.down?.avatars)
-      if (levels.length) floorTiles.push({ kind: 'floor8', span: 6, floor: fl, levels })
-    }
-    const half = Math.ceil(floorTiles.length / 2)
-    const left = [{ kind: 'chars', title: '本模式出场', chars: gsCountAvatars(lists), span: 6, filler: true }]
-    const right = []
-    if (abyss.stats?.length) right.push({ kind: 'stats', span: 6, stats: abyss.stats })
-    left.push(...floorTiles.slice(0, half))
-    right.push(...floorTiles.slice(half))
-    // 哪一列短了，先用信息卡补，再用透明占位补，保证两列一样长
-    const spare = [
-      { kind: 'stat', title: '本期概况', span: 6, filler: true, rows: [
-        { k: '最高层', v: abyss.maxFloor || '-' },
-        { k: '总星数', v: `${abyss.totalStar || 0}` },
-        { k: '战斗次数', v: `${abyss.totalBattle || 0}` },
-        { k: '层数', v: `${abyss.floors?.length || 0} 层` }
-      ] }
-    ]
-    const pad = arr => {
-      while (arr.length < Math.max(left.length, right.length)) {
-        arr.push(spare.length ? spare.shift() : { gap: true, span: 6 })
-      }
-    }
-    pad(left)
-    pad(right)
-    const items = []
-    for (let i = 0; i < left.length; i++) {
-      items.push(left[i])
-      items.push(right[i])
-    }
-    sections.push({
-      key: 'abyss',
-      name: '深境螺旋',
-      sub: abyss.schedule || '',
-      meta: lodash.compact([
-        abyss.maxFloor ? { k: '最高', v: abyss.maxFloor } : null,
-        { k: '星数', v: `${abyss.totalStar || 0}` },
-        { k: '战斗', v: `${abyss.totalBattle || 0} 次` },
-        abyss.onlyTop ? { k: '展示', v: '仅最高层' } : null
-      ]),
-      items
-    })
-  }
-
-  if (hard?.ok) {
-    const tiles = (hard.challs || []).map(ch => ({ kind: 'hard', span: 4, chall: ch }))
-    const need = (GS_SPAN - (lodash.sumBy(tiles, 'span') % GS_SPAN)) % GS_SPAN
-    sections.push({
-      key: 'hard',
-      name: '幽境危战',
-      sub: hard.difficultyName || '',
-      meta: [
-        { k: '难度', v: hard.difficultyName || '-' },
-        { k: '用时', v: `${hard.second || 0} 秒` },
-        { k: '强敌', v: `${hard.challs?.length || 0} 个` }
-      ],
-      items: gsLayout(tiles, gsFillers(need, 4, [
-        { kind: 'chars', title: '本模式出场', chars: gsCountAvatars((hard.challs || []).map(c => c.avatars)) },
-        { kind: 'stat', title: '本期概况', rows: [
-          { k: '难度', v: hard.difficultyName || '-' },
-          { k: '总用时', v: `${hard.second || 0} 秒` },
-          { k: '强敌数', v: `${hard.challs?.length || 0}` }
-        ] }
-      ]), 4)
-    })
-  }
-
-  if (role?.ok) {
-    const tiles = (role.stages || []).map(s => ({ kind: 'stage', span: 4, stage: s }))
-    const need = (GS_SPAN - (lodash.sumBy(tiles, 'span') % GS_SPAN)) % GS_SPAN
-    sections.push({
-      key: 'role',
-      name: '幻想剧诗',
-      sub: `${role.month || ''}月`,
-      meta: [
-        { k: '难度', v: role.difficultyName || '-' },
-        { k: '用时', v: `${role.totalTime || 0} 秒` },
-        { k: '花', v: `${role.coin || 0}` },
-        { k: '幕', v: `${role.stages?.length || 0}` }
-      ],
-      items: gsLayout(tiles, gsFillers(need, 4, [
-        { kind: 'chars', title: '本模式出场', chars: gsCountAvatars((role.stages || []).map(s => s.avatars)) },
-        { kind: 'stat', title: '本期概况', rows: [
-          { k: '难度', v: role.difficultyName || '-' },
-          { k: '总用时', v: `${role.totalTime || 0} 秒` },
-          { k: '花费', v: `${role.coin || 0}` },
-          { k: '幕数', v: `${role.stages?.length || 0}` }
-        ] }
-      ]), 4)
-    })
-  }
-
-  return sections
 }
 
 function collectAvatarIds(...idLists) {
@@ -710,9 +528,6 @@ export class gsAllAbyss extends plugin {
 
     const hardLvs = getVal(resHard, 'data.0')
     const roleLvs = getVal(resRole, 'data.0')
-    // 默认展示 11-12 全层（不含 9/10）
-    const showAllHigh = true
-
     // 收集角色 id，统一取面板（含圣遗物套装需要 detail）
     const abyssIds = []
     if (resAbyss?.floors) {
@@ -805,7 +620,7 @@ export class gsAllAbyss extends plugin {
       logger.debug('[xhh][gsAllAbyss] 角色面板失败:', err?.message)
     }
 
-    const abyss = buildAbyssSection(resAbyss, avatarDataMap, { showAllHigh })
+    const abyss = buildAbyssSection(resAbyss, avatarDataMap)
     const hard = buildHardSection(
       hardLvs,
       resHardPop?.avatar_list || resHardPop?.data?.avatar_list || [],
@@ -836,14 +651,14 @@ export class gsAllAbyss extends plugin {
       abyss,
       hard,
       role,
-      sections: buildGsSections({ abyss, hard, role }),
+
     }
 
     return renderTpl(e, {
       tpl: 'gs_all_abyss',
       tplFile,
       data: renderData,
-      baseScale: 2.0,
+      baseScale: 1,
       rem: true,
     })
   }

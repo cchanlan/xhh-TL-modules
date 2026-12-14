@@ -25,30 +25,28 @@ test('幻想角色正式包与白名单源码字节和哈希一致',()=>{
   const info=m.files.find(item=>item.path===f.path);assert.equal(hash(content),info.sha256);assert.equal(content.length,info.size);
  }
 });
-test('手册模板保留所有原业务信息及异常提示入口',()=>{
- for(const field of ['month','queryUser','queryUid','elements','opening','invite','available','monsters','m.stage','m.names','c.name','c.face','c.elemName','c.star','version','generatedAt','ckMissing','filterApplied','requestedMonth','fallback']) assert.ok(html.includes(field),field);
- for(const word of ['幻想真境剧诗','开幕角色','特邀角色','关键关卡怪物','拥有的可用角色','暂无符合条件的角色','#扫码登录','Alioth.wiki','小火花']) assert.ok(html.includes(word),word);
- assert.ok(!html.includes('chapter-number'));
-});
-test('元素名册稳定分组且未知元素不会被静默丢弃',()=>{
- assert.match(html,/rosterOrder\s*=\s*elements\.concat/);
- assert.match(html,/all\.indexOf\(el\) === i/);
- assert.match(html,/concat\(\['other'\]\)/);
- assert.match(html,/el === 'other' \? !elementNames\[c\.elemClass\] : c\.elemClass === el/);
- assert.match(html,/each members c/);
-});
-test('二次元浅深配色与圆角背景边界保持',()=>{
- assert.match(css,/--paper:\s*rgba\(255,\s*252,\s*254,\s*\.89\)/);
- assert.match(css,/--paper:\s*rgba\(22,\s*17,\s*42,\s*\.82\)/);
- assert.match(css,/--roster-tone:\s*rgba\(248,\s*239,\s*254,\s*\.78\)/);
- assert.match(css,/--roster-tone:\s*rgba\(44,\s*30,\s*68,\s*\.66\)/);
- const stage=css.match(/\.stage \{([^}]+)\}/)[1];
- assert.match(stage,/width: 860rem/);assert.match(stage,/border-radius: 24rem/);assert.match(stage,/overflow: hidden/);
- assert.match(css,/\.chapter \{[^}]*border-radius: 18rem/);
- assert.ok(css.includes('.anime-ribbon'));
-});
-test('分发模板使用相对资源路径，不泄露本机和服务器私有路径',()=>{
- assert.match(html,/\{\{ppath\}\}role_combat\/role_combat\.css/);
- assert.match(css,/url\('\.\.\/font\/NotoSansCJKsc-Regular\.ttf'\)/);
- for(const text of [html,css]) assert.ok(!/file:\/\/\/root\/|C:\\Users\\|\/root\/JiuLi|102515702/.test(text));
-});
+
+import { render, source } from './folio-render.mjs'
+const cast = {month:'2026-10',elements:['hydro'],elementNames:{hydro:'水'},opening:[],invite:[],available:[],roster:[],rosterCount:0,monsters:[]}
+const show = data => render('role_combat','role_combat/role_combat',{...cast,...data})
+test('幻想角色未登录与指定月份无数据有明确提示',()=>{
+ const out=show({ckMissing:true,requestedMonth:'2026-11',fallback:true})
+ for(const word of ['2026-11','暂无数据','#扫码登录','暂无符合条件的角色','Alioth.wiki']) assert.ok(out.includes(word),word)
+ for(const key of ['queryUser','queryUid','version','generatedAt','m.stage','m.enemies','en.name','c.name','c.face','c.elemName','c.star']) assert.ok(html.includes(key),key)
+})
+test('开幕试用、特邀名单与限制元素名册独立展示',()=>{
+ const trial={id:1,name:'试演者',trial:true,level:80,elem:'hydro',star:5}
+ const out=show({opening:[trial],invite:[{...trial,id:2,name:'客人',trial:false}],filterApplied:true,roster:[{elem:'hydro',label:'水',members:[trial]}],rosterCount:1})
+ assert.match(out,/开幕角色[\s\S]*>试用<[\s\S]*客人[\s\S]*限制元素名册[\s\S]*试演者/)
+ assert.doesNotMatch(out.split('限制元素名册').at(-1),/特邀|客人/)
+ const app=source('role_combat','apps/role_combat.js')
+ for(const key of ['userChar.elem === c.elem','level >= 70','data.elements.map','filteredAvailable.filter(c => c.elem === elem)','own.level < 80']) assert.ok(app.includes(key),key)
+})
+test('小幻想优先完整立绘，助演不借用本人装备',()=>{
+ const actor={id:1,type:1,name:'甲',weapon:{img:'icon.png'},art:{img:'full.webp',tilt:true},star:4,cons:0}
+ const out=render('role_combat','role_combat/mini_role_combat',{stages:[{avatars:[actor,{...actor,typeLabel:'助演',type:3}],enemies:[]}]})
+ assert.equal((out.match(/full\.webp/g)||[]).length,1)
+ assert.doesNotMatch(out,/icon\.png/)
+ assert.match(out,/助演/)
+ assert.match(source('role_combat','resources/role_combat/mini_role_combat.css'),/img\.weapon\{object-fit:contain/)
+})

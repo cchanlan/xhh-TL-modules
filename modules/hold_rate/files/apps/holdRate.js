@@ -122,8 +122,16 @@ export class holdRate extends plugin {
     const theme = themeRaw === 'dark' ? 'dark' : 'light'
     const tplFile = pluginDir + '/resources/hold_rate/hold_rate.html'
 
-    const version = data.now_version || data.version || ''
+    const version = String(data.version || data.now_version || '').replace(/^当前版本[：:]\s*/, '')
+    const metrics = [['榜单内持有', hasCk ? ownedCount : '—', '/ ' + built.total]]
+    for (const star of [5, 4]) {
+      const group = built.groups.find(g => g.star === star)
+      const count = group?.chars.filter(c => c.owned).length || 0
+      metrics.push([star === 5 ? '五星持有' : '四星持有', hasCk ? count : '—', '/ ' + (group?.count || 0)])
+    }
+    metrics.push(['未持有', hasCk ? built.total - ownedCount : '—', '名'])
     const renderData = {
+      metrics,
       qq,
       qqname,
       uid,
@@ -142,7 +150,7 @@ export class holdRate extends plugin {
       tpl: 'hold_rate',
       tplFile,
       data: renderData,
-      baseScale: 2.0,
+      baseScale: 1.25,
       rem: true,
     })
   }

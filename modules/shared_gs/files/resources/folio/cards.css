@@ -1,0 +1,45 @@
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:42rem;position:relative}
+.grid:after{content:'';width:1rem;position:absolute;top:22rem;bottom:6rem;left:50%;background:#e6dbcc}
+.option{padding:18rem 0 0;min-width:0}
+.option:nth-child(n+3){border-top:1rem dashed #dfd3c1;margin-top:18rem}
+.cap{display:flex;align-items:center;justify-content:space-between;line-height:1.35;color:var(--deep);padding-right:8rem}
+.rank{font-size:20rem;font-weight:700;border-left:3rem solid var(--rim);background:linear-gradient(90deg,var(--pale) 62%,transparent);padding:3rem 32rem 3rem 11rem;letter-spacing:1rem}
+.freq{font-size:17rem;color:var(--sub)}
+.freq b{color:var(--deep);font:700 23rem Georgia;font-variant-numeric:lining-nums}
+.squad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8rem}
+.actor,.entry{text-align:center;min-width:0}
+.portrait{position:relative;isolation:isolate;width:114rem;height:111rem;margin:auto;display:grid;place-items:end center;--aura:#f1ddba;--outline:#b09460;--badge:#77573e}
+.portrait.four{--aura:#e5d8ed;--outline:#a78cbb;--badge:#75618e}
+.tracery{position:absolute;inset:0;width:100%;height:100%;color:var(--outline);z-index:-1}
+.portrait:before{content:'';position:absolute;inset:4rem 0 5rem;z-index:-2;background:radial-gradient(closest-side,var(--aura),transparent 100%)}
+.face{display:block;height:99rem;width:100rem;object-fit:contain;object-position:center bottom;mask-image:linear-gradient(#000 91%,transparent 100%)}
+.cons,.absent-mark,.check{position:absolute;right:0;bottom:1rem;color:white;background:var(--badge);border:2rem solid #fffefa;padding:0 7rem 1rem;font-weight:600;font-size:16rem;line-height:22rem;border-radius:5rem}
+h3{font-size:21rem;line-height:1.38;margin:4rem 0 2rem;letter-spacing:.25px}
+.character-level{font:600 16rem/1.35 Georgia;color:var(--sub);gap:8rem;justify-content:center}
+.rarity{color:#ab7428;font:600 16rem 'Noto Sans CJK SC','Noto Sans SC'}
+.star4{color:#82639b}
+.absent .face{filter:grayscale(1);opacity:.60}
+.absent h3{color:#736d74}
+.absent-mark,.absent .cons{background:#726b74;font-size:14rem}
+.check{background:#43816e;border-radius:50%;height:25rem;width:25rem;display:grid;place-items:center;padding:0;right:3rem}
+.roster{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));row-gap:25rem;margin:22rem 0 8rem}
+.entry .portrait{width:103rem;height:98rem}
+.entry .face{width:88rem;height:88rem}
+.entry h3{font-size:19rem;font-weight:600;white-space:nowrap}
+.percent{font:700 22rem/1.4 Georgia;color:var(--deep);font-variant-numeric:tabular-nums lining-nums}
+.percent small{font-size:14rem;margin-left:2rem}
+.track{height:4rem;width:75rem;background:#eee9e3;margin:5rem auto 0;border-radius:3rem;overflow:hidden}
+.track div{height:100%;background:var(--rim)}
+.up .track div{background:#c59754}
+.down .track div{background:#a68abb}
+.hold .stage{padding-bottom:28rem}
+.note{font-size:18rem}
+.stamp{font-size:16rem}
+
+.actor h3,.entry h3{white-space:normal;overflow-wrap:anywhere;text-wrap:balance}
+.theme-dark .character-level,.theme-dark .absent h3{color:#c7c2d4}
+.theme-dark .rarity{color:#e7c488}
+.theme-dark .star4{color:#d5b1f5}
+.theme-dark .track{background:#514860}
+.theme-dark .stage .option.up{--deep:#f1d6b0;--pale:#523d35}
+.theme-dark .stage .option.down{--deep:#e1cdfc;--pale:#46375a}

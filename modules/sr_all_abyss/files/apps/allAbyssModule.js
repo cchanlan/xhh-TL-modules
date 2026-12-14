@@ -1,5 +1,5 @@
 /**
- * 全部深渊功能：混沌回忆、虚构叙事、末日幻影三合一渲染
+ * 全部深渊功能：混沌回忆、虚构叙事、末日幻影、异相仲裁四模式渲染
  * 使用方法：发送 *全部深渊 或 深渊总览 等指令
  * 兼容：原版 miao-plugin 和 ccxhan 分支版本
  */
@@ -241,14 +241,6 @@ function processPeakData(res) {
   };
 }
 
-/* ============ 模块网格：把四个模式归一化成同尺寸的战绩格 ============
- * 桌面版排版是「12 栅格 + 每格 span 3」的模块网格：
- * 一行固定 4 格，格子上下左右都落在同一套网格线上。
- * 每个模式的格数补齐到 4 的倍数（不足的用 filler 信息格填），
- * 这样任何数据量下都不会出现半空的一行。
- */
-const GRID_COLS = 4
-
 // 关卡名去掉「星启模式」后缀，后缀单独做角标
 function splitFloorName(raw) {
   const name = String(raw || '')
@@ -334,161 +326,7 @@ function tilesFromPeak(peak) {
   return tiles
 }
 
-// 出场角色统计：填充格用，顺带能看出这期主力
-function countAvatars(tiles, avatarData) {
-  const hit = {}
-  lodash.forEach(tiles, t => lodash.forEach(t.avatars || [], a => {
-    if (!a?.id) return
-    hit[a.id] = hit[a.id] || { id: a.id, n: 0 }
-    hit[a.id].n += 1
-  }))
-  return lodash.orderBy(Object.values(hit), ['n'], ['desc']).slice(0, 10).map(x => {
-    const av = avatarData?.[x.id]
-    return { id: x.id, n: x.n, face: av?.face || '', name: av?.abbr || av?.name || '', star: av?.star || 5 }
-  })
-}
-
-// 战绩清单：每场一行（关卡 / 节点 / 星数 / 分数），行数跟着场数走，能把填充格撑满
-function floorSummary(sec) {
-  let last = ''
-  return lodash.map(sec.tiles, t => {
-    const head = t.floorName !== last
-    const row = {
-      name: head ? t.floorName : '',
-      node: t.nodeLabel,
-      starMode: head && t.starMode,
-      star: head ? t.floorStar : 0,
-      extraStar: head ? t.floorExtraStar : 0,
-      score: t.score || 0,
-      time: t.time || (t.round != null ? `轮次 ${t.round}` : '')
-    }
-    last = t.floorName
-    return row
-  })
-}
-
-// 补齐到整行：不足的格子放信息卡（出场角色 / 战绩清单 / 本期节点 / 本期概况）
-// 现在每个模式只渲染最高难度那一关，格子少，所以每段固定「1 张信息卡 + 3 个节点格」= 一整行
-const FILLER_SEQ = {
-  chaos: ['chars', 'period', 'floors'],
-  boss: ['bosses', 'period', 'chars'],
-  story: ['chars', 'period', 'floors'],
-  peak: ['bossimg', 'period']
-}
-const FILLER_FALLBACK = ['chars', 'floors', 'period']
-
-function makeFiller(kind, sec, avatarData) {
-  if (kind === 'chars') {
-    const chars = countAvatars(sec.tiles, avatarData)
-    return chars.length ? { kind, title: '出场角色', chars } : null
-  }
-  if (kind === 'floors') {
-    const floors = floorSummary(sec)
-    return floors.length ? { kind, title: '战绩清单', floors, showScore: floors.some(f => f.score > 0) } : null
-  }
-  if (kind === 'bosses') {
-    return sec.bosses?.length ? { kind, title: '本期节点', bosses: sec.bosses } : null
-  }
-  if (kind === 'bossimg') {
-    return sec.bossImg ? { kind, title: '本期 Boss', img: sec.bossImg, name: sec.best, star: sec.bossStars } : null
-  }
-  if (kind === 'period') {
-    return {
-      kind,
-      title: '本期概况',
-      period: sec.period,
-      star: sec.star,
-      extraStar: sec.extraStar,
-      rows: lodash.compact([
-        sec.best ? { k: '最高关卡', v: sec.best } : null,
-        sec.battle != null ? { k: '挑战次数', v: `${sec.battle} 次` } : null,
-        sec.totalScore ? { k: '总分', v: String(sec.totalScore) } : null,
-        { k: '关卡 / 场次', v: `${sec.floorCount} 关 · ${sec.tiles.length} 场` },
-        ...(sec.extraRows || [])
-      ])
-    }
-  }
-  return null
-}
-
-function buildFillers(sec, need, avatarData) {
-  if (need <= 0) return []
-  const seq = FILLER_SEQ[sec.key] || []
-  // breakRow 的模式（异相仲裁）只用指定的那几张卡，宁可留白也不塞别的
-  const order = sec.breakRow ? seq : lodash.uniq([...seq, ...FILLER_FALLBACK])
-  const out = []
-  for (const kind of order) {
-    if (out.length >= need) break
-    const f = makeFiller(kind, sec, avatarData)
-    if (f) out.push(f)
-  }
-  // 种类不够就让排版用透明占位补，别把同一张卡印两遍
-  return out
-}
-
-/* 按行铺格：每行 cols 格，规则是「信息卡靠左、战绩格靠右」
- * 第一行 = 指定的信息卡 + 最高难度那一关的各节点（不满就继续补信息卡）
- * 之后   = 剩下的信息卡 + 其余关卡的节点连续排
- * 异相仲裁例外（主人指定）：第一行 = Boss 图 + Boss 战绩 + 本期概况（各占一格），
- * 精英关另起一行、平分整行宽度。
- */
-const SPAN_TOTAL = 12
-const SPAN_BY_COUNT = { 1: 12, 2: 6, 3: 4, 4: 3, 6: 2 }
-
-function layoutItems(sec, cols) {
-  const groups = []
-  lodash.forEach(sec.tiles, t => {
-    const g = groups.find(x => x.name === t.floorName)
-    if (g) g.list.push(t)
-    else groups.push({ name: t.floorName, list: [t] })
-  })
-  const unit = Math.round(SPAN_TOTAL / cols)
-  const fq = [...(sec.fillers || [])]
-  const items = []
-  const gap = span => items.push({ gap: true, span })
-
-  if (sec.breakRow) {
-    // 第一行：Boss 图 + Boss 战绩 + 补齐的信息卡，三格各 span 4 平分整行
-    const row1 = []
-    if (fq.length) row1.push({ filler: fq.shift(), span: 4 })
-    lodash.forEach(groups[0]?.list || [], t => row1.push({ tile: t, span: 4 }))
-    while (fq.length) row1.push({ filler: fq.shift(), span: 4 })
-    items.push(...row1)
-    for (let k = row1.length; k < 3; k++) gap(4)
-    // 其余关卡：一行一行铺，每行的格子平分整行宽度
-    const rest = lodash.flatten(groups.slice(1).map(g => g.list))
-    for (let i = 0; i < rest.length; i += cols) {
-      const row = rest.slice(i, i + cols)
-      const span = SPAN_BY_COUNT[row.length] || 4
-      lodash.forEach(row, t => items.push({ tile: t, span }))
-      if (!SPAN_BY_COUNT[row.length]) {
-        for (let k = row.length; k < cols; k++) gap(span)
-      }
-    }
-    return items
-  }
-
-  if (fq.length) items.push({ filler: fq.shift(), span: unit })
-  lodash.forEach(groups[0]?.list || [], t => items.push({ tile: t, span: unit }))
-  while (items.length % cols !== 0 && fq.length) items.push({ filler: fq.shift(), span: unit })
-  while (fq.length) items.push({ filler: fq.shift(), span: unit })
-  lodash.forEach(lodash.flatten(groups.slice(1).map(g => g.list)), t => items.push({ tile: t, span: unit }))
-  // 信息卡种类不够时最后一行用透明占位补齐，别让整行只填一半
-  while (items.length % cols !== 0) gap(unit)
-  return items
-}
-
-// 每个模式要几张信息卡：第一行按「信息卡 + 首关节点」凑整，其余节点再单独凑整
-function fillerNeed(sec, cols) {
-  if (sec.breakRow) return (FILLER_SEQ[sec.key] || []).length
-  const firstLen = sec.tiles.filter(t => t.floorName === sec.tiles[0]?.floorName).length
-  const restLen = sec.tiles.length - firstLen
-  const head = (cols - ((1 + firstLen) % cols)) % cols
-  const tail = (cols - (restLen % cols)) % cols
-  return 1 + head + tail
-}
-
-function buildSections({ chaosData, bossData, storyData, peakData, avatarData }) {
+export function buildSections({ chaosData, bossData, storyData, peakData }) {
   const raw = [
     { key: 'chaos', name: '忘却之庭', sub: '混沌回忆', data: chaosData },
     { key: 'boss', name: '末日幻影', sub: '末日幻影', data: bossData },
@@ -502,11 +340,11 @@ function buildSections({ chaosData, bossData, storyData, peakData, avatarData })
     const tiles = isPeak ? tilesFromPeak(item.data) : tilesFromFloors(item.data)
     if (!tiles.length) continue
     const group = item.data?.group || {}
-    const bosses = lodash.compact([
-      group.upper_boss && { label: '节点1', icon: group.upper_boss.icon },
-      group.lower_boss && { label: '节点2', icon: group.lower_boss.icon },
-      group.tierce_boss && { label: '节点3', icon: group.tierce_boss.icon }
-    ])
+    // 以原始节点编号匹配，不能用过滤后的队列下标，否则缺一场就会错位。
+    if (item.key === 'boss') {
+      const bosses = { 节点1: group.upper_boss, 节点2: group.lower_boss, 节点3: group.tierce_boss }
+      for (const tile of tiles) tile.bossIcon = bosses[tile.nodeLabel]?.icon || ''
+    }
     const firstFloor = tiles[0]?.floorName
     sections.push({
       key: item.key,
@@ -521,26 +359,14 @@ function buildSections({ chaosData, bossData, storyData, peakData, avatarData })
       // 总分只算最高难度那一关，把低难度的旧场次也加进来没意义
       totalScore: isPeak ? 0 : lodash.sumBy(tiles.filter(t => t.floorName === firstFloor), t => t.score || 0),
       floorCount: isPeak ? tiles.length : (item.data.floors?.length || 0),
-      bosses: isPeak ? [] : bosses,
+      en: { chaos: 'MEMORY OF CHAOS', boss: 'APOCALYPTIC SHADOW', story: 'PURE FICTION', peak: 'ANOMALY ARBITRATION' }[item.key],
       bossImg: isPeak ? (item.data.bossIcon || '') : '',
       bossStars: isPeak ? (Number(item.data.bossStars) || 0) : 0,
-      // 异相仲裁：Boss 关和精英关分行放，空位用占位格
-      breakRow: isPeak,
-      period: `${timeCalc(group.begin_time)} - ${timeCalc(group.end_time)}`,
-      extraRows: isPeak ? lodash.compact([
-        item.data.bossStars ? { k: 'Boss 星数', v: `×${item.data.bossStars}` } : null,
-        item.data.mobStars ? { k: '精英星数', v: `×${item.data.mobStars}` } : null
-      ]) : []
+      period: [timeCalc(group.begin_time), timeCalc(group.end_time)].filter(Boolean).join('　—　'),
+      mobStars: isPeak ? Number(item.data.mobStars) || 0 : 0,
     })
   }
-  // 列数固定：每段就是「1 张信息卡 + 最高关卡的那几个节点」，一行 4 格正好铺满。
-  // 不跟着数据量缩列——现在每段最多 4 个战绩格，缩列只会把一段拆成两行。
-  const cols = GRID_COLS
-  for (const sec of sections) {
-    sec.fillers = buildFillers(sec, fillerNeed(sec, cols), avatarData)
-    sec.items = layoutItems(sec, cols)
-  }
-  return { sections, cols }
+  return sections
 }
 
 /**
@@ -690,35 +516,18 @@ export async function allAbyss(e) {
         });
       });
 
-      // 使用三合一模板渲染。缩放走「根字号 + rem」（rem: true）——
-      // transform/zoom 不计入 CSS 盒尺寸，外置渲染服务按盒裁图只会截到左上角一块；
-      // 模板里所有尺寸都写成 rem，倍率就是唯一的缩放开关，渲染尺寸与盒尺寸一致。
       const templateName = isMobile ? 'all-abyss-mobile' : 'all-abyss';
       const tplFile = pluginDir + `/resources/${templateName}.html`;
-      // 桌面版布局：整图 = body 左右 padding + 4 个模式框各自的左右 padding +
-      // 4 个战绩格的宽度和 3 条间隙。宽度只跟列数有关（数据少时列数会降），跟模式数无关。
-      const TILE_WIDTH = 364;
-      const TILE_GAP = 8;
-      const BODY_PADDING = 24 + 24; // body 左右各 12 + 每个模式框左右各 12
-      const { sections, cols: gridCols } = buildSections({ chaosData, bossData, storyData, peakData, avatarData });
-      const pageWidth = Math.round(
-        BODY_PADDING + gridCols * TILE_WIDTH + Math.max(0, gridCols - 1) * TILE_GAP
-      );
+      const sections = buildSections({ chaosData, bossData, storyData, peakData });
+      if (!sections.length) return e.reply('暂无可展示的深渊挑战记录');
       const renderData = {
         qq,
         qqname,
         theme:String(config().gs_all_abyss_theme||'light').toLowerCase()==='dark'?'dark':'light',
         bgImage,
         generatedAt:moment().format('MM-DD HH:mm'),
-        chaosData,
-        storyData,
-        bossData,
-        peakData,
         sections,
-        gridCols,
-        gridSpan: Math.round(12 / gridCols),
-        tileGap: TILE_GAP,
-        pageWidth,
+        mobile: isMobile,
         avatars: avatarData,
         save_id: uid,
         uid,
@@ -734,7 +543,7 @@ export async function allAbyss(e) {
         tplFile,
         saveId: templateName,
         data: renderData,
-        baseScale: isMobile ? 2.0 : 1.2,
+        baseScale: isMobile ? 1.25 : 1,
         rem: true,
       });
     } catch (err) {

@@ -1,8 +1,8 @@
-{{set a = $data.a || {} }}
-{{set w = a.weapon || {} }}
-{{set ar = a.artis || {} }}
-<article class="actor" data-id="{{a.id}}" data-name="{{a.name}}" data-trial="{{!!a.typeLabel}}">
-<div class="actor-portrait">{{if a.face || a.gacha}}<img src="{{a.face || a.gacha}}" alt="">{{else}}<span class="portrait-placeholder">?</span>{{/if}}<span class="actor-badge">{{if a.typeLabel}}{{a.typeLabel}}{{else}}{{a.cons != null ? a.cons + '命' : '命座 —'}}{{/if}}</span>{{if $data.highlightUp && a.isUp}}<span class="popularity">赋光 UP</span>{{/if}}</div>
-<strong class="actor-name">{{a.name}}</strong><div class="actor-meta"><span>Lv.{{a.level || '—'}}</span><span>{{a.star}}★</span></div>
-{{if !a.typeLabel && (w.img || (ar.imgs && ar.imgs.length))}}<div class="equipment">{{if w.img}}<span class="gear-slot"><img src="{{w.img}}" alt=""></span>{{/if}}{{if ar.imgs}}{{each ar.imgs image}}<span class="gear-slot"><img src="{{image}}" alt=""></span>{{/each}}{{/if}}</div>{{/if}}
-</article>
+{{set a = $data.a}}
+<article class="actor {{a.star==4?'four':''}}" data-id="{{a.id}}">
+<div class="portrait"><svg class="tracery" viewBox="0 0 132 144" fill="none"><use href="#display-arch"/></svg>{{if a.face || a.gacha}}<img class="face" src="{{a.face || a.gacha}}">{{/if}}
+{{if $data.highlightUp && a.isUp}}<span class="up">赋光 UP</span>{{/if}}<span class="badge {{if a.typeLabel}}guest{{/if}}">{{a.typeLabel || (a.cons == null ? '—' : a.cons+'命')}}</span></div>
+<h4>{{a.name}}</h4><div class="props"><span class="lv">Lv.{{a.level || '—'}}</span><span class="rarity">{{a.star}}★</span></div>
+<div class="gear">{{if a.typeLabel}}<span>{{a.typeLabel}}角色</span>{{else}}
+{{if a.weapon && (a.weapon.art || a.weapon.img)}}<img class="weapon {{if a.weapon.art && a.weapon.art.tilt}}tilt{{/if}}" src="{{a.weapon.art ? a.weapon.art.img : a.weapon.img}}">{{/if}}
+{{if a.artis}}{{each a.artis.imgs image}}<img class="relic" src="{{image}}">{{/each}}{{/if}}{{/if}}</div></article>

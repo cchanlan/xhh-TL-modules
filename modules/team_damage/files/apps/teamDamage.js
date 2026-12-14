@@ -16,7 +16,7 @@ import path from 'path'
 import moment from 'moment'
 import lodash from 'lodash'
 import { ArtifactSet, Character, Player, Weapon } from '../../miao-plugin/models/index.js'
-import { config, pluginDir, toFileUrl, toDataUrl } from '../utils/pluginConfig.js'
+import { config, pluginDir, toFileUrl } from '../utils/pluginConfig.js'
 import { replyProgress, quoteEnabled } from '../utils/replyHelper.js'
 import { renderTpl } from '../utils/render.js'
 import { faceUrl, resolveTargetQq, resolveDisplayName, pickGsBgImage } from '../utils/gsHelper.js'
@@ -118,7 +118,7 @@ function charImgs(name) {
 
 function charFace(name) {
   const imgs = charImgs(name)
-  return faceUrl(imgs.qFace || imgs.face || '')
+  return faceUrl(imgs.face || imgs.qFace || '')
 }
 
 function weaponIcon(weaponName) {
@@ -207,6 +207,17 @@ function parseBuffs(buffList) {
 }
 
 /** 输出占比饼图：conic-gradient + 标签坐标 */
+const palette = ['#8468ab', '#c76046', '#528daf', '#ba8637', '#3a8977', '#9b7284']
+function groupActions(actions, avatars) {
+  const names = avatars.map(a => a.name).filter(Boolean).sort((a, b) => b.length - a.length)
+  const groups = []
+  actions.forEach((action, i) => {
+    const name = names.find(n => action.startsWith(n))
+    if (name || !groups.length) groups.push({ name: name || '', first: i + 1, moves: [] })
+    groups.at(-1).moves.push(name && action.length > name.length ? action.slice(name.length) : action)
+  })
+  return groups
+}
 function buildPie(chartData) {
   const items = (chartData || [])
     .map((v) => {
@@ -226,6 +237,7 @@ function buildPie(chartData) {
   const labels = []
   let acc = 0
   for (const item of sorted) {
+    item.color = palette[stops.length % palette.length]
     const ratio = item.damage / total
     const start = acc * 360
     acc += ratio
@@ -242,7 +254,7 @@ function buildPie(chartData) {
     }
   }
   return {
-    gradient: `conic-gradient(${stops.join(', ')})`,
+    gradient: stops.length ? `conic-gradient(${stops.join(', ')})` : '#ccc',
     labels,
     legend: sorted.map((v) => ({
       name: v.name,
@@ -323,6 +335,20 @@ export function buildView(raw, panels, modLabels) {
   }
 
   const pie = buildPie(raw.chart_data)
+  const actions = String(raw.combo_intro || '').split(',').map(s => s.trim()).filter(Boolean)
+  const rotation = groupActions(actions, avatars)
+  avatars.forEach((a,i) => {
+    a.color = pie.legend.find(item => item.name === a.name)?.color || palette[i % palette.length]
+    a.recharge.width = Math.min(100, Math.max(0, Number(a.recharge.pctNum) || 0))
+  })
+  for (const group of rotation) group.color = avatars.find(a => a.name === group.name)?.color || '#806247'
+  const dps = raw.zdl_result ?? '—'
+  const metrics = [
+    ['每秒伤害', Number.isFinite(Number(dps)) ? Number(dps).toLocaleString('en-US') : dps, 'DPS'],
+    ['总伤害', total.replace(/W$/i, '') || '—', /W$/i.test(total) ? '万' : ''],
+    ['模拟时长', tm.replace(/秒$/, '') || '—', tm ? '秒' : ''],
+    ['伤害评级', raw.zdl_tips2 || '—', ''],
+  ]
   // 主元素：输出占比最高的角色元素（跳过绽放这类非角色来源）
   let elem = ''
   for (const item of pie.legend) {
@@ -343,10 +369,7 @@ export function buildView(raw, panels, modLabels) {
     elem,
     pie,
     avatars,
-    actions: String(raw.combo_intro || '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean),
+    actions, rotation, metrics,
     buffs: parseBuffs(raw.buff),
     damages: damagesShown,
     damagesCut,
@@ -366,7 +389,7 @@ const HELP_DATA = {
     { cmd: '#队伍伤害 钟离,班尼特,香菱,行秋', desc: '最简写法，手法用小助手的推荐轴' },
     { cmd: '#队伍伤害详情 钟离,班尼特,香菱,行秋', desc: '多出一张逐条伤害表（详情 / 过程 / 全图 都认）' },
     { cmd: '#队伍伤害 @某人 钟离,班尼特,香菱,行秋', desc: '算别人的面板' },
-    { cmd: '#队伍伤害102515702 钟离,班尼特,香菱', desc: '直接指定 UID；队伍 1~4 人都行' },
+    { cmd: '#队伍伤害100000000 钟离,班尼特,香菱', desc: '直接指定 UID；队伍 1~4 人都行' },
   ],
   actions: [
     { code: 'e', mean: '元素战技', tip: '也可写 元素战技 / 战技' },
@@ -412,6 +435,20 @@ const HELP_DATA = {
 
 /* ─────────────────────────── 插件 ─────────────────────────── */
 
+export async function renderDamageQuickHelp(e, quick) {
+  const qq = e.user_id || ''
+  let uid = ''
+  try { uid = String((await createUser(qq, e))?.getUid?.('gs') || '') } catch {}
+  return renderTpl(e, {
+    tpl: 'team_damage_help', saveId: 'team_damage_quick',
+    tplFile: pluginDir + '/resources/team_damage/team_damage_help.html',
+    data: { quick, qq, uid, qqname: await resolveDisplayName(e, qq),
+      generatedAt: moment().format('MM-DD HH:mm'), theme: config().gs_all_abyss_theme,
+      bgImage: pickGsBgImage('xhh-TL/teamDamage') },
+    baseScale: 1.2, rem: true,
+  })
+}
+
 export class teamDamage extends plugin {
   constructor() {
     super({
@@ -442,13 +479,12 @@ export class teamDamage extends plugin {
     try { uid = String((await createUser(qq, e))?.getUid?.('gs') || ''); } catch (_) {}
     const renderData = {
       ...HELP_DATA,
+      quick: null,
       uid,
       qq,
       qqname: await resolveDisplayName(e, qq),
       theme: String(config().gs_all_abyss_theme || 'light').toLowerCase() === 'dark' ? 'dark' : 'light',
-      bgImage: toDataUrl(pickGsBgImage('xhh-TL/teamDamage')),
-      fontPanel: toFileUrl(path.join(MIAO_RES, 'common/font/HYWH-65W.ttf')),
-      fontNum: toFileUrl(path.join(MIAO_RES, 'common/font/tttgbnumber.ttf')),
+      bgImage: pickGsBgImage('xhh-TL/teamDamage'),
       generatedAt: moment().format('MM-DD HH:mm'),
     }
 
@@ -456,7 +492,7 @@ export class teamDamage extends plugin {
       tpl: 'team_damage_help',
       tplFile: pluginDir + '/resources/team_damage/team_damage_help.html',
       data: renderData,
-      baseScale: 1.4,
+      baseScale: 1.2,
       rem: true,
     })
   }
@@ -616,44 +652,29 @@ export class teamDamage extends plugin {
     const qq = targetQq || e.user_id || ''
     const renderData = {
       ...view,
+      uid: view.uid || uid,
       qq,
       qqname: await resolveDisplayName(e, qq),
       theme: String(config().gs_all_abyss_theme || 'light').toLowerCase() === 'dark' ? 'dark' : 'light',
       detail,
       custom: !!custom?.length,
       modSummary,
-      bgImage: toDataUrl(pickGsBgImage('xhh-TL/teamDamage')),
-      elemBg: elemBgUrl(view.elem),
-      fontPanel: toFileUrl(path.join(MIAO_RES, 'common/font/HYWH-65W.ttf')),
-      fontNum: toFileUrl(path.join(MIAO_RES, 'common/font/tttgbnumber.ttf')),
-      talentBg: talentBgUrl(view.elem),
+      bgImage: pickGsBgImage('xhh-TL/teamDamage'),
       generatedAt: moment().format('MM-DD HH:mm'),
     }
 
-    return renderTpl(e, {
+    const sendPage = (page) => renderTpl(e, {
       tpl: 'team_damage',
       tplFile: pluginDir + '/resources/team_damage/team_damage.html',
-      data: renderData,
-      baseScale: 1.4,
+      saveId: page === 'detail' ? 'team_damage_detail' : 'team_damage',
+      data: { ...renderData, page },
+      baseScale: 1.2,
       rem: true,
     })
+    const result = await sendPage('result')
+    if (detail && result !== false) await sendPage('detail')
+    return result
   }
-}
-
-/** 元素背景（miao 自带的元素底图） */
-function elemBgUrl(elemCn) {
-  const key = lodash.findKey(ELEM_CN, (v) => v === elemCn)
-  if (!key) return ''
-  const file = path.join(MIAO_RES, 'common/bg', `bg-${key}.webp`)
-  return fs.existsSync(file) ? toDataUrl(file) : ''
-}
-
-/** 天赋条背景 */
-function talentBgUrl(elemCn) {
-  const key = lodash.findKey(ELEM_CN, (v) => v === elemCn)
-  if (!key) return ''
-  const file = path.join(MIAO_RES, 'common/bg', `talent-${key}.webp`)
-  return fs.existsSync(file) ? toFileUrl(file) : ''
 }
 
 // 关掉 team_damage 后 #队伍伤害 与其帮助指令都不再响应

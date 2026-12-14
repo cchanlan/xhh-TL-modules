@@ -26,7 +26,14 @@
     "resources/role_combat/mini_role_combat.html",
     "resources/role_combat/role_combat.css",
     "resources/role_combat/role_combat.html",
-    "apps/miniRoleCombat.js"
+    "apps/miniRoleCombat.js",
+    "resources/role_combat/elements/pyro.png",
+    "resources/role_combat/elements/hydro.png",
+    "resources/role_combat/elements/dendro.png",
+    "resources/role_combat/elements/electro.png",
+    "resources/role_combat/elements/cryo.png",
+    "resources/role_combat/elements/anemo.png",
+    "resources/role_combat/elements/geo.png"
   ],
   "minCoreVersion": "2.1.0",
   "minNodeVersion": "18.17.0"

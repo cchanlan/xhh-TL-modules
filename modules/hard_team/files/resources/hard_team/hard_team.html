@@ -1,36 +1,18 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head><meta charset="utf-8"><link rel="stylesheet" href="{{ppath}}hard_team/hard_team.css?v=20261122-account-identity"><style>html { font-size: {{scalePx}}px; }</style></head>
-<body class="theme-{{theme}}">
-<div class="stage" id="container" {{if bgImage}}style="background-image: url('{{bgImage}}');"{{/if}}>
-<main class="manual">
-<div class="anime-ribbon"></div><span class="anime-corner tl" aria-hidden="true"></span><span class="anime-corner tr" aria-hidden="true"></span><span class="anime-corner bl" aria-hidden="true"></span><span class="anime-corner br" aria-hidden="true"></span>
-<svg class="anime-deco" viewBox="0 0 330 185" fill="none" aria-hidden="true"><circle cx="280" cy="24" r="130" stroke="currentColor" stroke-opacity="0.12" stroke-width="1.5" stroke-dasharray="6 6"/><circle cx="280" cy="24" r="88" stroke="currentColor" stroke-opacity="0.16" stroke-width="1.2"/><path d="M180 38 L184 48 L194 52 L184 56 L180 66 L176 56 L166 52 L176 48 Z" fill="currentColor" fill-opacity="0.32"/><path d="M136 18 L138 23 L143 25 L138 27 L136 32 L134 27 L129 25 L134 23 Z" fill="#f0a83e" fill-opacity="0.45"/></svg>
-<header class="masthead"><div class="brand-line"><span>小火花 <i>/</i> 原神配队手册</span><span>幽境危战 · 出场配队建议</span></div>
-<div class="cover"><div><p class="eyebrow">STYGIAN ONSLAUGHT / TEAM TACTICS</p><h1>危战配队</h1><p class="subtitle">三关强敌，逐区选队</p></div><div class="account"><img class="account-avatar" src="https://q1.qlogo.cn/g?b=qq&s=640&nk={{qq}}" alt=""><div><strong class="account-name">{{qqname}}</strong><span class="account-uid">UID {{uid || '未绑定'}}</span><span class="account-status">{{if hasCk}}已按本人练度排序{{else}}通用榜(未绑定CK){{/if}}</span></div></div></div>
-<div class="metadata">{{if version}}<span class="version">版本 {{version}}</span>{{/if}}<span>获取 {{generatedAt}}</span>{{if lastUpdate}}<span>更新 {{lastUpdate}}</span>{{/if}}<span class="source">提瓦特小助手</span></div>
-</header>
-<section class="guide"><div class="guide-heading"><h2>配队说明</h2><span>4 人完整队 · 数据仅供参考</span></div><ul><li>数据来自<strong>提瓦特小助手</strong>，为其用户自主上传的幽境危战挑战记录统计</li>
-<li>危战分<strong>上 / 中 / 下</strong>三关强敌，各关列出高频完整 4 人队，按出场热度{{if hasCk}}结合<strong>你的练度</strong>{{/if}}排序</li>
-<li>灰显角色代表你<strong>暂未持有</strong>，配队<strong>仅供参考</strong>，可按练度灵活调整</li>
-{{if tips}}<li>{{tips}}</li>{{/if}}</ul></section>
-{{each sections sec}}
-<section class="tactics area-tactics area-{{sec.cls}}" data-area="{{sec.cls}}">
-<header class="tactics-heading"><div class="section-title"><span class="area-marker {{sec.cls}}"></span><div><h2>{{sec.label}}</h2><p>完整四人阵容</p></div></div><span class="top-count">推荐配队 <b>Top {{sec.teams.length}}</b></span></header>
-<div class="single-list">
-{{each sec.teams team idx}}
-<div class="single-row" data-team="{{idx + 1}}"><div class="single-caption"><span class="rank-label">配队 {{idx + 1}}</span><span class="appearance"><b>{{team.count}}</b> 次出场</span></div>
-<div class="party">{{each team.roles a}}<div class="role {{if a.owned}}owned{{else}}unowned{{/if}}" data-star="{{a.star}}" data-owned="{{a.owned}}">
-<div class="role-portrait">{{if a.face}}<img src="{{a.face}}" alt="">{{else}}<span class="portrait-placeholder">?</span>{{/if}}{{if a.owned}}<span class="constellation">{{a.cons}}命</span>{{else}}<span class="unowned-mark">暂无</span>{{/if}}</div>
-<strong class="role-name">{{a.name}}</strong><div class="role-detail"><span class="role-level">{{if a.owned}}Lv.{{a.level}}{{else}}未持有{{/if}}</span><span class="rarity rarity-{{a.star}}">{{a.star}}★</span></div>
-</div>{{/each}}</div>
-</div>
-{{/each}}
-</div>
-</section>
-{{/each}}
-<footer class="colophon"><span>小火花体力小组件 · 危战配队 · 数据仅供参考</span><b>小火花</b></footer>
-</main>
-</div>
-</body>
-</html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<style>html{font-size:{{scalePx || 1}}px}</style>
+<link rel="stylesheet" href="{{ppath}}folio/base.css">
+<link rel="stylesheet" href="{{ppath}}hard_team/hard_team.css"></head>
+<body class="theme-{{theme || 'light'}} hard"><main id="container">
+{{if bgImage}}<div class="scene" style="background-image:url('{{bgImage}}')"></div>{{/if}}
+{{include tplFile.replace(/[^/\\]+[/\\][^/\\]+$/, 'folio/sky.html')}}
+<header><svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2"><circle cx="28" cy="28" r="20" stroke-dasharray="26 5.416" transform="rotate(8 28 28)"/><path fill="currentColor" stroke="none" d="M28 0l5 18 10-5-5 10 18 5-18 5 5 10-10-5-5 18-5-18-10 5 5-10L0 28l18-5-5-10 10 5Z"/><path fill="#ffefbc" stroke="none" d="M28 12l4 12 12 4-12 4-4 12-4-12-12-4 12-4Z"/></svg><div><div class="wordmark">幽境危战</div><div class="en">STYGIAN ONSLAUGHT</div></div><div class="period">{{version || '本期'}} <svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg><b>三关强敌</b></div></header>
+<div class="top"><div><h1>危战配队</h1><div class="kicker">各半区按出场热度{{if hasCk}}与角色练度{{/if}}排序</div></div><div class="account"><img src="https://q1.qlogo.cn/g?b=qq&amp;s=640&amp;nk={{qq}}" alt=""><div><b>{{qqname}}</b><div class="uid">UID {{uid || '未绑定'}}</div></div></div></div>
+<div class="metrics">{{each metrics metric i}}<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
+{{if i===0}}<path d="M20 4L37 13 20 22 3 13zM4 20l16 9 16-9M4 27l16 9 16-9"/>
+{{else if i===1}}<path d="M12 33v-4a8 8 0 0 1 16 0v4M3 31v-4a7 7 0 0 1 8-7m18 0a7 7 0 0 1 8 7v4"/><circle cx="20" cy="11" r="6.4"/><path d="M9 16a5 5 0 1 1 0-10m22 10a5 5 0 1 0 0-10"/>
+{{else if i===2}}<path d="M20 3l14 6v10q-1 11-14 18Q7 30 6 19V9zM13 19l5 5 10-11"/>
+{{else if metric[0]==='未持有'}}<circle cx="20" cy="20" r="15"/><path d="M12 20h16"/>
+{{else}}<path d="M4 34h32M7 29V18h5v11m6 0V6h5v23m6 0V12h5v17"/>{{/if}}
+</svg><div><span>{{metric[0]}}</span><strong>{{metric[1]}} <small>{{metric[2]}}</small></strong></div></div>{{/each}}</div>
+{{each sections g}}<section class="stage {{g.cls}}"><div class="stageheader"><h2 class="chapter"><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg>{{g.label}}</h2><div class="rule"></div><div class="extra">{{g.teams.length}} 支队伍　·　{{g.size}} 名角色</div></div><div class="grid">{{each g.teams t i}}<div class="option"><div class="cap"><span class="rank">配队 {{i < 9 ? '0' : ''}}{{i+1}}</span><span class="freq">出场 <b>{{t.count.toLocaleString('en-US')}}</b> 次</span></div><div class="squad">{{each t.roles a}}<article class="actor {{hasCk && !a.owned ? 'absent' : ''}}"><div class="portrait {{a.star == 4 ? 'four' : 'five'}}"><svg class="tracery" viewBox="0 0 132 144" fill="none"><use href="#display-arch"/></svg>{{if a.face}}<img class="face" src="{{a.face}}" alt="{{a.name}}">{{else}}<span>?</span>{{/if}}
+{{if hasCk}}<span class="cons">{{a.owned ? (a.cons == null ? '—' : a.cons+'命') : '未持有'}}</span>{{/if}}</div><h3>{{a.name}}</h3><div class="character-level">{{if hasCk && a.owned}}Lv.{{a.level || '—'}}{{/if}} <b class="rarity star{{a.star}}">{{a.star}}★</b></div></article>{{/each}}</div></div>{{/each}}</div></section>{{/each}}<div class="note"><b>配队说明</b>{{if !hasCk}}当前为通用榜，不标记个人持有情况。{{else}}灰色为未持有角色。{{/if}}每个半区单独推荐，跨区选队时请避开重复角色。{{if tips}}{{tips}}{{/if}}</div><footer><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg><b>小火花 · 危战配队</b><div class="bar"></div><span class="stamp">获取 {{generatedAt}}　提瓦特小助手 {{lastUpdate}}</span></footer></main></body></html>
