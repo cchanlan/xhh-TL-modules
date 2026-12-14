@@ -17,9 +17,20 @@
   "requiresMiao": false,
   "sourceFiles": [
     "apps/nanokaAbyss.js",
-    "resources/leyline_luna/leyline_luna.html",
-    "resources/nanoka_abyss/nanoka_abyss.css",
-    "resources/nanoka_abyss/nanoka_abyss.html"
+    "resources/nanoka_abyss/elements/anemo.png",
+    "resources/nanoka_abyss/elements/cryo.png",
+    "resources/nanoka_abyss/elements/dendro.png",
+    "resources/nanoka_abyss/elements/electro.png",
+    "resources/nanoka_abyss/elements/geo.png",
+    "resources/nanoka_abyss/elements/hydro.png",
+    "resources/nanoka_abyss/elements/pyro.png",
+    "resources/nanoka_abyss/gi.css",
+    "resources/nanoka_abyss/gi.html",
+    "resources/nanoka_abyss/gs-base.css",
+    "resources/nanoka_abyss/gs-sky.html",
+    "resources/nanoka_abyss/hsr.css",
+    "resources/nanoka_abyss/hsr.html",
+    "utils/nanokaView.js"
   ],
   "minCoreVersion": "2.1.0",
   "minNodeVersion": "18.17.0"

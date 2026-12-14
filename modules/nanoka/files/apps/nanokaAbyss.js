@@ -3,7 +3,7 @@
  * 数据：Alioth.wiki（https://alioth.wiki）
  * - 原神：深境螺旋 abyss / 幻想真境剧诗 theater / 幽境危战 stygian
  * - 星铁：混沌回忆 chaos / 虚构叙事 fiction / 末日幻影 as / 异相仲裁 arbitration
- * 渲染：深色门户卡片
+ * 渲染：原神挑战手册 / 星铁星轨战绩
  *
  * 指令示例：
  *   #版本深渊 / #下期深渊 / #版本剧诗 / #下期剧诗 / #版本危战 / #下期危战
@@ -18,6 +18,7 @@ import sharp from 'sharp'
 import plugin from '../../../lib/plugins/plugin.js'
 import { config as cfg, pluginDir } from '../utils/pluginConfig.js'
 import { replyProgress, replyQuote, quoteEnabled } from '../utils/replyHelper.js'
+import { versionView } from '../utils/nanokaView.js'
 import { renderTpl } from '../utils/render.js'
 import { guardModule } from '../utils/modules.js'
 import {
@@ -871,9 +872,7 @@ export class nanokaAbyss extends plugin {
       }
     }
     return this.renderMode(e, () => loadGiLeyline(pick), 'gi-leyline', {
-      tpl: 'leyline_luna',
       progress: '正在拉取幽境危战数据…',
-      baseScale: 1.3,
     })
   }
 
@@ -903,7 +902,6 @@ export class nanokaAbyss extends plugin {
   }
 
   async renderMode(e, loader, saveId, opts = {}) {
-    const tpl = opts.tpl || 'nanoka_abyss'
     await replyProgress(e, opts.progress || '正在拉取版本数据…')
     let data
     try {
@@ -926,7 +924,6 @@ export class nanokaAbyss extends plugin {
           saveId,
         },
         saveId,
-        { tpl, baseScale: opts.baseScale },
       )
       return this.sendImage(e, buf)
     } catch (err) {
@@ -1018,14 +1015,19 @@ export class nanokaAbyss extends plugin {
     return out
   }
 
-  async renderToBuffer(e, data, saveId, opts = {}) {
-    const tpl = opts.tpl || 'nanoka_abyss'
+  async renderToBuffer(e, data, saveId) {
+    const gi = data.game === 'gi'
+    const tpl = gi ? 'nanoka_abyss' : 'nanoka_hsr'
+    const template = gi ? 'gi.html' : 'hsr.html'
+    const config = cfg()
+    const theme = gi && String(config.gs_all_abyss_theme || 'light').toLowerCase() !== 'dark' ? 'light' : 'dark'
+    const view = versionView(data, path.join(pluginDir, '..', 'miao-plugin', 'resources'))
     // reply:false → 拿 webp buffer，回复逻辑仍走本类 sendImage（含 jpeg 兜底）
     return renderTpl(e, {
       tpl,
-      tplFile: path.join(pluginDir, `resources/${tpl}/${tpl}.html`),
-      data,
-      baseScale: opts.baseScale ?? 1.6,
+      tplFile: path.join(pluginDir, 'resources', 'nanoka_abyss', template),
+      data: { ...view, theme },
+      baseScale: 1,
       rem: true,
       saveId,
       reply: false,

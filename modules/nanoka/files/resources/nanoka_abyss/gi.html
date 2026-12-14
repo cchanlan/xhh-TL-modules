@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<style>html{font-size:{{scalePx || 1}}px}</style>
+<link rel="stylesheet" href="{{ppath}}nanoka_abyss/gs-base.css">
+<link rel="stylesheet" href="{{ppath}}nanoka_abyss/gi.css"></head>
+<body class="theme-{{theme || 'light'}} {{mode}}"><main id="container">
+{{include tplFile.replace(/[^/\\]+$/, 'gs-sky.html')}}
+<header><svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2"><circle cx="28" cy="28" r="20" stroke-dasharray="26 5.416" transform="rotate(8 28 28)"/><path fill="currentColor" stroke="none" d="M28 0l5 18 10-5-5 10 18 5-18 5 5 10-10-5-5 18-5-18-10 5 5-10L0 28l18-5-5-10 10 5Z"/><path fill="#ffefbc" stroke="none" d="M28 12l4 12 12 4-12 4-4 12-4-12-12-4 12-4Z"/></svg><div><div class="wordmark">{{modeName}}</div><div class="en">{{en}}</div></div>
+<div class="period">{{if offset>0}}上 {{offset}} 期{{else}}{{channelLabel}}{{/if}} <svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg> {{version}}<b>第 {{periodId}} 期</b></div></header>
+<div class="top"><div><h1>{{heading}} · 挑战手册</h1><div class="kicker">{{if mode==='rolecombat'}}开幕与特邀角色、关键幕及圣牌挑战{{else if mode==='leyline'}}强敌阵容、元素抗性及战斗机制{{else}}渊月祝福、地脉异常及各间敌人{{/if}}</div></div>
+<div class="calendar"><b>挑战时间</b><div class="uid">{{range}}</div></div></div>
+{{if note}}<p class="note">{{note}}</p>{{/if}}
+<div class="metrics">
+{{if mode==='rolecombat'}}
+<div class="metric first"><div><span>限制元素</span><div class="elements">{{each elements el}}<div class="{{giElements[el]}}">{{if giElements[el]}}<img class="element" src="{{ppath}}nanoka_abyss/elements/{{giElements[el]}}.png">{{/if}}{{el}}</div>{{/each}}</div></div></div>
+<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M4 7h32v26H4zM4 22Q14 20 16 7M36 22Q26 20 24 7M5 22Q12 23 12 33M35 22Q28 23 28 33M9 33h22"/><path d="M20 14l2.7 5.3L28 22l-5.3 2.7L20 30l-2.7-5.3L12 22l5.3-2.7Z" fill="currentColor" stroke="none"/></svg><div><span>开幕角色</span><strong>{{buffAvatars.length}} <small>位</small></strong></div></div>
+<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M4 11l16-8 16 8v20l-16 6-16-6zM4 11l16 9 16-9M4 31l12-13m8 0 12 13"/></svg><div><span>特邀角色</span><strong>{{inviteIds.length}} <small>位</small></strong></div></div>
+<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M5 7h30v22H5z M10 7v22M30 7v22M13 18h14M20 11v14"/></svg><div><span>关键关卡</span><strong>{{stages.length}} <small>关</small></strong></div></div>
+{{else if mode==='tower'}}
+<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M20 4L37 13 20 22 3 13zM4 20l16 9 16-9M4 27l16 9 16-9"/></svg><div><span>展示楼层</span><strong>{{floors.length}} <small>层</small></strong></div></div>
+<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M5 7h30v22H5z M10 7v22M30 7v22M13 18h14M20 11v14"/></svg><div><span>挑战间数</span><strong>{{roomCount}} <small>间</small></strong></div></div>
+<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M20 3l14 6v10q-1 11-14 18Q7 30 6 19V9zM13 19l5 5 10-11"/></svg><div><span>敌人种类</span><strong>{{kinds}} <small>种</small></strong></div></div>
+<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M4 34h32M7 29V18h5v11m6 0V6h5v23m6 0V12h5v17"/></svg><div><span>最高等级</span><strong><small>Lv.</small>{{maxLv||'—'}}</strong></div></div>
+{{else}}
+<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M20 4L37 13 20 22 3 13zM4 20l16 9 16-9M4 27l16 9 16-9"/></svg><div><span>挑战难度</span><strong>{{diffNo}}</strong></div></div>
+<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M20 3l14 6v10q-1 11-14 18Q7 30 6 19V9zM13 19l5 5 10-11"/></svg><div><span>讨伐目标</span><strong>{{bosses.length}} <small>位</small></strong></div></div>
+<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M5 7h30v22H5z M10 7v22M30 7v22M13 18h14M20 11v14"/></svg><div><span>强敌机制</span><strong>{{mechanics}} <small>项</small></strong></div></div>
+<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M4 34h32M7 29V18h5v11m6 0V6h5v23m6 0V12h5v17"/></svg><div><span>最高等级</span><strong><small>Lv.</small>{{maxLv||'—'}}</strong></div></div>
+{{/if}}
+</div>
+{{if mode==='rolecombat'}}
+{{if cast.length}}<section class="cast">{{each cast g i}}<div class="stage {{if i}}down{{/if}}">
+<div class="stageheader"><h2 class="chapter"><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg>{{g.label}}</h2><div class="rule"></div></div>
+<div class="line">{{each g.people c}}<article class="actor {{c.star===4?'four':'five'}}">
+<div class="portrait"><svg class="tracery" viewBox="0 0 132 144" fill="none"><use href="#display-arch"/></svg>{{if c.face}}<img class="face" src="{{c.face}}">{{/if}}{{if c.element}}<img class="element" src="{{ppath}}nanoka_abyss/elements/{{c.elem}}.png" alt="{{c.element}}">{{/if}}</div>
+<h3>{{c.name}}</h3><div class="level"><span class="{{c.elem}}">{{c.element}}</span><b>{{c.star}}★</b></div></article>{{/each}}</div></div>{{/each}}</section>{{/if}}
+{{each stages s}}{{set special=s.tag.indexOf('圣牌')===0}}
+<section class="stage {{if special}}tarot down{{/if}}"><div class="stageheader"><h2 class="chapter"><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg>{{s.tag.replace('圣牌 ','圣牌挑战 ')}}</h2><div class="rule"></div>
+<div class="time">{{if s.level}}<span>敌人等级</span>Lv.{{s.level}}{{else}}<span>讨伐目标</span>{{s.monsters.length}} 种{{/if}}</div></div>
+{{if s.desc}}<div class="lineup"><div class="text"><h3>战斗提示</h3><p>{{s.desc}}</p></div>
+<aside class="targets {{s.monsters.length===1?'solo':'multi'}}"><h4>讨伐目标</h4>{{each s.monsters m}}<div class="target foe">{{if m.icon}}<img src="{{m.icon}}">{{/if}}<b>{{m.name}}</b></div>{{/each}}</aside></div>
+{{else}}<div class="lineup-extra">{{each s.monsters m}}<article class="foe"><div class="portrait"><svg class="tracery" viewBox="0 0 132 144" fill="none"><use href="#display-arch"/></svg>{{if m.icon}}<img class="face" src="{{m.icon}}">{{/if}}</div><b>{{m.name}}</b></article>{{/each}}</div>{{/if}}</section>{{/each}}
+{{else if mode==='tower'}}
+<section class="stage"><div class="stageheader"><h2 class="chapter"><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg>渊月祝福</h2><div class="result">{{buffTitle}}</div><div class="rule"></div></div><p class="bless">{{buffDesc}}</p></section>
+{{each floors f i}}<section class="stage {{if i%2}}down{{/if}}"><div class="stageheader"><h2 class="chapter"><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg>{{f.floorLabel}}</h2><div class="rule"></div><div class="time"><span>挑战间数</span>{{f.rooms.length}} 间</div></div>
+{{if f.buff.length}}<div class="disorder"><b>地脉异常</b><div>{{each f.buff b}}<p>{{b}}</p>{{/each}}</div></div>{{/if}}
+<div class="lane"><div></div><b>上半</b><b>下半</b></div>
+{{each f.rooms r}}<article class="room"><div class="room-no"><b>第 {{r.id}} 间</b>{{if r.level}}<small>Lv.{{r.level}}</small>{{/if}}</div>
+{{set halves=[r.first,r.second]}}{{each halves side}}<div class="side {{if side.length===1}}single{{/if}}">{{each side m}}<div class="foe">{{if m.icon}}<img src="{{m.icon}}">{{/if}}<div><b>{{m.name}}{{if m.num>1}}<em> ×{{m.num}}</em>{{/if}}</b><small>生命值　<strong>{{m.hpText}}</strong></small></div></div>{{/each}}{{if !side.length}}—{{/if}}</div>{{/each}}</article>{{/each}}</section>{{/each}}
+{{else}}
+{{each bosses b i}}<section class="stage {{if i===1}}mid{{else if i===2}}down{{/if}}"><div class="stageheader"><h2 class="chapter"><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg>强敌 0{{i+1}}</h2><div class="rule"></div>{{if b.monsterLevel}}<div class="time"><span>敌人等级</span>Lv.{{b.monsterLevel}}</div>{{/if}}</div>
+<div class="profile foe">{{if b.art}}<img class="art" src="{{b.art}}">{{/if}}<div><h2>{{b.name}}</h2>{{if b.title}}<p>{{b.title}}</p>{{/if}}
+<div class="life">生命值<b>{{b.hpText}}</b></div>
+{{each b.tagLines line}}<div class="advice {{if line.bad}}bad{{/if}}"><b>{{line.good?'适宜':'注意'}}</b>{{each line.items it}}{{if it.type==='icon'}}<img src="{{it.icon}}">{{else if it.type==='sep'}}<i></i>{{else}}<span>{{it.text}}</span>{{/if}}{{/each}}</div>{{/each}}</div></div>
+<div class="resists"><b>抗性</b>{{each b.resists r}}<div class="resist {{r.cls}}"><span>{{if giElements[r.name]}}<img class="element" src="{{ppath}}nanoka_abyss/elements/{{r.cls}}.png">{{/if}}{{r.name}}</span><strong class="{{if r.value.slice(0,1)==='-'}}low{{else if r.value!=='10%'}}high{{/if}}">{{r.value}}</strong></div>{{/each}}</div>
+{{each b.mechanics m}}<div class="mechanic"><h3><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg>{{m.name}}</h3><p>{{@m.descHtml}}</p></div>{{/each}}
+</section>{{/each}}
+{{/if}}
+<footer><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg><b>小火花 · {{heading}}</b><div class="bar"></div><span class="stamp">{{source}}　获取 {{generatedAt}}</span></footer></main></body></html>

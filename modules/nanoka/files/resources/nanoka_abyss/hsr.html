@@ -1,0 +1,35 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<style>html{font-size:{{scalePx || 1}}px}</style>
+<link rel="stylesheet" href="{{ppath}}nanoka_abyss/hsr.css"></head>
+<body class="theme-dark"><main id="container">
+<svg class="sky" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="stars" width="219" height="177" patternUnits="userSpaceOnUse"><g fill="#dee9ff" opacity=".36"><circle cx="31" cy="61" r="1.2"/><circle cx="135" cy="156" r=".8"/><circle cx="75" cy="25" r=".65"/><circle cx="149" cy="80" r=".9"/><circle cx="196" cy="111" r=".7"/><circle cx="27" cy="169" r=".9"/></g></pattern></defs><rect width="100%" height="100%" fill="url(#stars)"/>
+<svg x="55%" y="0" width="45%" height="40%" viewBox="0 0 400 260" preserveAspectRatio="xMaxYMin meet"><g fill="none" stroke="#a0baff" opacity=".22"><circle cx="315" cy="-120" r="246"/><circle cx="315" cy="-120" r="252"/><path d="M0 239 Q190 38 420 10"/></g><path fill="#ffe6ac" d="M164 64l2 10 10 2-10 2-2 10-2-10-10-2 10-2z"/></svg></svg>
+<header><div class="express">
+<svg viewBox="0 0 60 36" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 13h10m-7 6h7m-4 6h5m3 0V8h24l14 13v4zM22 8v17m6-12h10l6 6H28zM2 30h52"/><path fill="currentColor" stroke="none" d="M51 0l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg><div><b>星穹列车</b><small>ASTRAL EXPRESS</small></div></div><div class="date">{{channelLabel}} {{if offset>0}}· 上 {{offset}} 期{{/if}}</div><div class="rail"></div><div class="edition">VER. {{version}}</div></header>
+<section class="mode" id="{{style}}">
+<div class="mode-head"><div class="title"><h2 class="mode-name">{{label}}</h2><small>{{en}}</small></div>
+<time>{{range}}</time></div>
+{{if note}}<p class="message">{{note}}</p>{{/if}}
+{{if buffTitle||buffDesc}}<div class="buff global"><div><b>{{buffTitle}}</b><p>{{buffDesc}}</p></div></div>{{/if}}
+{{each seasonEffects effect}}<section class="effect"><div class="label">{{effect.label}}</div><div class="effect-list {{if effect.buffs.length===4}}pair{{/if}}" style="--count:{{effect.buffs.length===4?2:effect.buffs.length}}">{{each effect.buffs b}}<div class="buff"><div><b>{{b.name}}</b><p>{{b.desc}}</p></div></div>{{/each}}</div></section>{{/each}}
+{{each parts f j}}
+<section class="floor"><div class="floor-label"><h2>{{f.label || (j===0?'王棋挑战':'骑士挑战')}}</h2><div class="rail"></div>
+{{if f.countdown}}<span>{{f.countdown}} 回合</span>{{/if}}<span>{{f.nodes.length}} 个节点</span></div>
+{{if f.desc}}<p class="message">{{f.desc}}</p>{{/if}}
+{{if f.nodes.length}}
+<div class="nodes" style="--cols:{{f.nodes.length}}">
+{{each f.nodes node}}<article class="node">
+<div class="head"><div class="heading"><h3>{{node.label}}</h3>{{if node.level}}<span class="stars">Lv.{{node.level}}</span>{{/if}}</div>
+{{if node.elems.length}}<div class="stats"><span>推荐</span>{{each node.elems t}}{{if t.icon}}<img src="{{t.icon}}" alt="{{t.name}}">{{else}}<span>{{t.name}}</span>{{/if}}{{/each}}</div>{{/if}}</div>
+{{if node.tags && node.tags.length}}<p class="tags">{{node.tags.join('　/　')}}</p>{{/if}}
+{{each node.waves w}}<div class="wave">
+{{if w.no}}<div class="wave-no">第 {{w.no}} 波</div>{{/if}}
+<div class="party {{if w.monsters.length===1 && node.waves.length>1}}last{{/if}} {{if node.waves.length===1 && w.monsters.length===1}}solo{{/if}}" style="--actors:{{w.monsters.length>3?3:w.monsters.length}}">
+{{each w.monsters m}}<div class="actor foe"><div class="portrait">{{if m.icon}}<img class="face" src="{{m.icon}}" alt="{{m.name}}">{{/if}}</div>
+<div class="caption"><h4>{{m.name}}</h4><div class="level"><span>生命值</span><b>{{m.hpText}}</b></div>
+{{if m.weakIcons && m.weakIcons.length}}<div class="weak"><span>弱点</span>{{each m.weakIcons el}}{{if el.icon}}<img src="{{el.icon}}" alt="{{el.name}}">{{else}}<span>{{el.name}}</span>{{/if}}{{/each}}</div>{{/if}}</div></div>{{/each}}
+</div></div>{{/each}}
+</article>{{/each}}</div>{{else}}<p class="message">暂无敌人资料</p>{{/if}}
+{{if f.challenges && f.challenges.length}}<p class="message">{{f.challenges.join('　·　')}}</p>{{/if}}</section>{{/each}}</section>
+<footer><b>✦　小火花 · 星铁版本手册</b><div class="rail"></div><span>{{source}}</span><div class="rail"></div><span>获取 {{generatedAt}}</span><div class="barcode"></div></footer>
+</main></body></html>
