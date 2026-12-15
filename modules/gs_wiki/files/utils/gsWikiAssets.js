@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import fetch from 'node-fetch'
-import { wikiAssetBase } from './gsWikiClient.js'
+import { gitcodeFetch, wikiAssetBase } from './gsWikiClient.js'
 import { cacheName, imageType, readCache, writeCache } from './gsWikiCache.js'
 import { fileURLToPath } from 'node:url'
 
@@ -24,14 +24,20 @@ async function localWeapon(name) {
   }
   return ''
 }
-async function fetchImage(url) {
-  const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000)
+async function fetchImage(url, gitcode = false) {
   try {
-    const res = await fetch(url, { signal: controller.signal, size: 12 * 1024 * 1024 })
-    if (!res.ok) { res.body?.destroy?.(); return null }
-    const bytes = Buffer.from(await res.arrayBuffer())
-    return imageType(bytes) === 'webp' ? bytes : null
-  } catch { return null } finally { clearTimeout(timer) }
+    if (gitcode) {
+      const res = await gitcodeFetch(url, { timeout: 10000, size: 12 * 1024 * 1024, attempts: 2 })
+      return res.ok && imageType(res.buffer) === 'webp' ? res.buffer : null
+    }
+    const controller = new AbortController(), timer = setTimeout(() => controller.abort(), 10000)
+    try {
+      const res = await fetch(url, { signal: controller.signal, size: 12 * 1024 * 1024 })
+      if (!res.ok) { res.body?.destroy?.(); return null }
+      const bytes = Buffer.from(await res.arrayBuffer())
+      return imageType(bytes) === 'webp' ? bytes : null
+    } finally { clearTimeout(timer) }
+  } catch { return null }
 }
 async function asset(url, revision) {
   const name = url.startsWith(wikiAssetBase) ? url.slice(wikiAssetBase.length).replace(/\?ref=main$/, '')
@@ -42,7 +48,7 @@ async function asset(url, revision) {
   const task = (async () => {
     const cached = await readCache(file)
     if (cached) return embed(cached)
-    const bytes = await fetchImage(wikiAssetBase + name + '?ref=main') || await fetchImage(original + name)
+    const bytes = await fetchImage(wikiAssetBase + name + '?ref=main', true) || await fetchImage(original + name)
     if (!bytes) return ''
     await writeCache(file, bytes)
     return embed(bytes)
