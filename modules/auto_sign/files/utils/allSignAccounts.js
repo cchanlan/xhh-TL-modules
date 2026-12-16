@@ -6,7 +6,7 @@ import { queryAll } from './sqlite.js'
 import { getStokenDirs } from './pluginConfig.js'
 import { signCookieFor, retrySignCookie } from './signCookieLifecycle.js'
 
-const BIZ = { hk4e_cn: 'gs', hkrpg_cn: 'sr', nap_cn: 'zzz', hyg_cn: 'hyg' }
+const BIZ = { hk4e_cn: 'gs', hkrpg_cn: 'sr', nap_cn: 'zzz', hyg_cn: 'hyg', bh3_cn: 'bh3' }
 export async function getAllSignOwners() {
   const ids = new Set()
   const database = path.join(process.cwd(), 'data/db/data.db')
@@ -25,7 +25,7 @@ export async function getAllSignOwners() {
 }
 
 export async function discoverSignAccounts(user, { e, qq, seen = new Set(), current = () => true } = {}) {
-  const games = { gs: [], sr: [], zzz: [], hyg: [] }, errors = []
+  const games = { gs: [], sr: [], zzz: [], hyg: [], bh3: [] }, errors = []
   for (const [ltuid, mys] of Object.entries(user.mysUsers || {})) {
     if (!current()) break
     if (mys?.type === 'hoyolab' || seen.has(String(ltuid))) continue
@@ -46,7 +46,7 @@ export async function discoverSignAccounts(user, { e, qq, seen = new Set(), curr
       let res = await read(ck)
       if (current()) res = await retrySignCookie(res, { e, qq, uid: sourceUid, game: sourceGame, cookie: ck, retry: read, onSuccess: value => { ck = value } })
       if (Number(res?.retcode) !== 0 || !Array.isArray(res?.data?.list)) { errors.push('角色查询失败，请检查登录状态'); continue }
-      const accountRoles = { gs: [], sr: [], zzz: [], hyg: [] }, roles = new Set()
+      const accountRoles = { gs: [], sr: [], zzz: [], hyg: [], bh3: [] }, roles = new Set()
       for (const role of res.data.list) {
         const game = BIZ[role.game_biz]
         if (!game) continue
@@ -55,7 +55,7 @@ export async function discoverSignAccounts(user, { e, qq, seen = new Set(), curr
         const key = game + ':' + region + ':' + uid
         if (roles.has(key)) continue
         roles.add(key)
-        accountRoles[game].push({ uid, region, ltuid: String(ltuid), ck, sourceUid, sourceGame })
+        accountRoles[game].push({ uid, region, ltuid: String(ltuid), ck, sourceUid, sourceGame, regionName: String(role.region_name || region), nickname: String(role.nickname || '') })
       }
       for (const game of Object.keys(games)) games[game].push(...accountRoles[game])
       seen.add(String(ltuid))

@@ -44,10 +44,30 @@ test('旧个人订阅加载时清空且不自动开启全量',async t=>{const h=
 test('清理旧记录不删除新全量开关，重建仍可执行',async t=>{const h=harness(t);await h.app.onAll(h.e);const data=JSON.parse(fs.readFileSync(h.file));data.gs={q:{group:'old'}};fs.writeFileSync(h.file,JSON.stringify(data));vm.runInContext('globalThis.app=new autoSign();',h.ctx);await h.ctx.app.listSubs(h.e);assert.match(h.replies.at(-1),/已开启/);assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(h.file))),['all']);await h.ctx.app.offAll(h.e);await h.ctx.app.runAll();assert.equal(h.calls.length,0)})
 test('只创建全量两点任务，并尊重自定义时间',t=>{const h=harness(t);assert.equal(h.app.task.cron,'0 2 * * *');assert.equal(Array.isArray(h.app.task),false);const custom=harness(t,{config:()=>({auto_sign_cron:'30 3 * * *'})});assert.equal(custom.app.task.cron,'30 3 * * *')})
 test('全量跨用户重复CK及角色只签到一次，属主不会替换成主人',async t=>{const h=harness(t);await h.app.onAll(h.e);await h.app.runAll();assert.equal(h.calls.filter(x=>x.sign).length,1);assert.equal(h.reports.length,1);assert.ok(h.calls.filter(x=>x.q).every(x=>x.e.user_id!=='master'))})
-test('移除旧个人自动订阅指令，保留所有个人手动别名',t=>{const h=harness(t);for(const game of ['原神','yuanshen','ys','星铁','崩铁','星穹铁道','xt','绝区零','zzz','星布谷地','星布','谷地','hyg','planet']){assert.ok(h.app.rule.some(r=>new RegExp(r.reg).test('#'+game+'签到')));assert.equal(h.app.rule.some(r=>new RegExp(r.reg).test('#'+game+'自动签到')),false)}for(const cmd of ['全部游戏签到','开启全部游戏签到','关闭全部游戏签到'])assert.ok(h.app.rule.some(r=>new RegExp(r.reg).test('#'+cmd)));for(const cmd of ['全部签到','开启自动签到','关闭自动签到','全部游戏签到额外','开启全部游戏签到额外'])assert.equal(h.app.rule.some(r=>new RegExp(r.reg).test('#'+cmd)),false)})
+test('移除旧个人自动订阅指令，保留所有个人手动别名',t=>{const h=harness(t);for(const game of ['原神','yuanshen','ys','星铁','崩铁','星穹铁道','xt','绝区零','zzz','星布谷地','星布','谷地','hyg','planet','崩坏3','崩坏三','崩三','bh3']){assert.ok(h.app.rule.some(r=>new RegExp(r.reg).test('#'+game+'签到')));assert.equal(h.app.rule.some(r=>new RegExp(r.reg).test('#'+game+'自动签到')),false)}for(const cmd of ['全部游戏签到','开启全部游戏签到','关闭全部游戏签到'])assert.ok(h.app.rule.some(r=>new RegExp(r.reg).test('#'+cmd)));for(const cmd of ['全部签到','开启自动签到','关闭自动签到','全部游戏签到额外','开启全部游戏签到额外'])assert.equal(h.app.rule.some(r=>new RegExp(r.reg).test('#'+cmd)),false)})
 
 test('群友全部游戏签到仅读取自己，不能枚举bot或借用被@者',async t=>{const h=harness(t,{getAllSignOwners:()=>{throw new Error('禁止枚举全bot')}});const e={...h.e,isMaster:false,user_id:'member',at:'other',target_id:'other'};await h.app.signAll(e);assert.equal(new Set(h.calls.filter(x=>x.q).map(x=>x.q)).size,1);assert.equal(h.calls.find(x=>x.q).q,'member');assert.equal(h.calls.filter(x=>x.sign).length,1);assert.equal(fs.existsSync(h.file),false);assert.equal(h.app.rule.find(r=>r.fnc==='signAll').permission,undefined)})
 test('主人手动全部游戏签到继续遍历bot全部属主',async t=>{const h=harness(t);await h.app.signAll(h.e);assert.equal([...new Set(h.calls.filter(x=>x.q).map(x=>x.q))].join(','),'owner,duplicate');assert.equal(h.calls.filter(x=>x.sign).length,1)})
 
 test('没有完整CK的角色不发签到请求也不计失败',async t=>{const h=harness(t,{createUser:async()=>({mysUsers:{11:{ck:'',uids:{gs:['1001']}}}})});const result=await h.app.signUserGame(h.e,'owner','gs');assert.equal(result.length,0);assert.equal(h.calls.filter(x=>x.sign).length,0)})
 test('全量角色发现不把无CK和stoken账号记作失败',async t=>{const h=helper(t,{stokenToCookie:async()=>assert.fail()});const r=await h.discoverSignAccounts({mysUsers:{11:{ck:'',uids:{gs:['1001']}},22:{ck:'account_id=22;stoken=root;',uids:{gs:['1002']}}}});assert.equal(h.calls.length,0);assert.equal(r.errors.length,0);assert.equal(r.games.gs.length,0)})
+
+
+test('崩坏3个人入口按全部区服角色逐个签，回复区分同UID不同区服',async t=>{
+ const accounts=[{uid:'610216408',ltuid:'11',ck,region:'android01',regionName:'安卓国服'},{uid:'610216408',ltuid:'11',ck,region:'pc01',regionName:'全平台（桌面）服'}]
+ const h=harness(t,{getBh3SignAccounts:async()=>({accounts,errors:[]}),GAME_LABEL:{bh3:'崩坏3'}})
+ const calls=[];h.ctx.signOne=async(uid,c,g,opts)=>{calls.push({uid,c,g,opts});return {uid,game:g,code:'already',msg:'今日已签到'}}
+ await h.app.signBh3({...h.e,isMaster:false,user_id:'owner'})
+ assert.equal(calls.length,2);assert.equal(calls[0].opts.region,'android01');assert.equal(calls[1].opts.region,'pc01');assert.equal(calls[0].c,ck)
+ assert.match(h.replies.at(-1),/安卓国服/);assert.match(h.replies.at(-1),/全平台（桌面）服/)
+})
+test('崩坏3加入主人全量计划，重复角色不重签且不同区服不漏',async t=>{
+ const h=harness(t,{discoverSignAccounts:async()=>({games:{bh3:[{uid:'1001',ltuid:'11',ck,region:'android01'},{uid:'1001',ltuid:'11',ck,region:'pc01'}]},errors:[]})})
+ await h.app.onAll(h.e);await h.app.runAll()
+ assert.equal(h.calls.filter(x=>x.sign&&x.g==='bh3').length,2);assert.equal(h.reports[0].agg.games.bh3.ok,2)
+})
+test('崩坏3入口仍拒绝私聊，没角色给创建角色提示而非误导重新绑UID',async t=>{
+ const h=harness(t,{getBh3SignAccounts:async()=>({accounts:[],errors:[]}),GAME_LABEL:{bh3:'崩坏3'}})
+ await h.app.signBh3({...h.e,isGroup:false});assert.equal(h.calls.length,0)
+ await h.app.signBh3(h.e);assert.match(h.replies.at(-1),/创建角色/);assert.equal(h.calls.filter(x=>x.sign).length,0)
+})

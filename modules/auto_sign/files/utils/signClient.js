@@ -1,5 +1,5 @@
 /**
- * 米游社签到客户端（原神 / 星铁 / 绝区零）
+ * 米游社签到客户端（原神 / 星铁 / 绝区零 / 星布谷地 / 崩坏3）
  *
  * 关键点：不复用 TL.js 里那套「每次随机 device_id + 写死假 device_fp」的老 header，
  * 那是签到爱弹极验验证码(retcode 1034/5003/10035/10041)的根因。这里改走与官方
@@ -27,12 +27,13 @@ const log = {
   debug: (...a) => (typeof logger !== 'undefined' ? logger.debug?.(...a) : null),
 }
 
-// 三游戏签到活动 ID（与 TL.js / GT-Manual 一致）
+// 各游戏活动 ID；崩坏3取官方 App 导航当前下发活动，不使用已停用的 e202207181446311。
 const SIGN_ACT_ID = {
   gs: 'e202311201442471',
   sr: 'e202304121516551',
   zzz: 'e202406242138391',
   hyg: 'e202611241658231',
+  bh3: 'e202306201626331',
 }
 
 // 签到接口 x-rpc-signgame（gs 传 hk4e；sr/zzz 各自 biz）
@@ -41,9 +42,10 @@ const SIGN_GAME = {
   sr: 'hkrpg',
   zzz: 'zzz',
   hyg: 'hyg',
+  bh3: 'bh3',
 }
 
-const GAME_LABEL = { gs: '原神', sr: '星铁', zzz: '绝区零', hyg: '星布谷地' }
+const GAME_LABEL = { gs: '原神', sr: '星铁', zzz: '绝区零', hyg: '星布谷地', bh3: '崩坏3' }
 
 const SIGN_HOST = 'https://api-takumi.mihoyo.com/'
 // 签到专用 salt（LK2，@Womsxd）：event/luna/* 的 DS 用它，且不含 q/b
@@ -77,6 +79,7 @@ function buildSignHeaders(cookie, device, deviceFp, game) {
     Referer: 'https://webstatic.mihoyo.com/',
     DS: getSignDs(),
   }
+  if (game === 'bh3') headers.Referer = 'https://webstatic.mihoyo.com/bbs/event/signin/bh3/index.html'
   const sg = SIGN_GAME[game]
   if (sg) headers['x-rpc-signgame'] = sg
   if (game === 'hyg') Object.assign(headers, { 'x-rpc-captcha_version': 'v4', 'x-rpc-gt_version': 'v4', Referer: 'https://act.mihoyo.com/planet/community/signin/index.html' })
@@ -94,7 +97,7 @@ export function isCaptcha(res) {
  * 对单个 uid 执行签到。
  * @param {string} uid 游戏 uid
  * @param {string} cookie 完整 cookie（角色属主的 cookie_token / cookie_token_v2）
- * @param {'gs'|'sr'|'zzz'} game
+ * @param {'gs'|'sr'|'zzz'|'hyg'|'bh3'} game
  * @param {object} [opts]
  * @param {string} [opts.autoVerifyAddr] 全自动过码服务地址（本机或远程）；配了则撞码自动过（定时任务也走这条）
  * @returns {Promise<{ code, msg, game, uid }>}
@@ -118,7 +121,7 @@ async function doSignOne(uid, cookie, game = 'gs', opts = {}) {
   if (!uid || !cookie) return { code: 'expired', msg: '登录信息不完整，请【#扫码登录】', game, uid }
 
   // 全量发现使用官方角色区服；个人旧入口未传区服时沿用 UID 推导。
-  const server = String(opts.region || (game === 'hyg' ? '' : getServer(String(uid), game)))
+  const server = String(opts.region || (['hyg', 'bh3'].includes(game) ? '' : getServer(String(uid), game)))
   if (!/^[a-zA-Z0-9_]+$/.test(server)) return { code: 'fail', msg: `${label} 角色区服缺失，请重新查询角色`, game, uid }
   const deviceUid = opts.bindingUid || uid
 
@@ -136,10 +139,10 @@ async function doSignOne(uid, cookie, game = 'gs', opts = {}) {
   } catch (err) {
     log.debug(`[xhh-TL][sign] getFp 失败 ${uid}: ${err?.message}`)
   }
-  if (game === 'hyg' && !deviceFp) return { code: 'fail', msg: '暂时无法取得签到设备信息，请稍后重试', game, uid }
+  if (['hyg', 'bh3'].includes(game) && !deviceFp) return { code: 'fail', msg: '暂时无法取得签到设备信息，请稍后重试', game, uid }
   if (!device) device = `Yz-${md5(String(uid)).substring(0, 5)}`
 
-  const signBase = `${SIGN_HOST}event/luna${game === 'hyg' ? '/hyg' : ''}`
+  const signBase = `${SIGN_HOST}event/luna${['hyg', 'bh3'].includes(game) ? '/' + game : ''}`
   const infoUrl = `${signBase}/info?act_id=${actId}&region=${server}&uid=${uid}&lang=zh-cn`
   const signUrl = `${signBase}/sign${game === 'hyg' ? '?lang=zh-cn' : ''}`
 
@@ -169,6 +172,7 @@ async function doSignOne(uid, cookie, game = 'gs', opts = {}) {
     }
 
     log.debug(`[xhh-TL][sign] game=${game} uid=${uid} region=${server} phase=info retcode=${infoRes?.retcode}`)
+    if (Number(infoRes?.retcode) === -500007) return { code: 'maintenance', msg: `${label} 签到维护中，请稍后重试`, game, uid }
     if (Number(infoRes?.retcode) === -10002) {
       log.mark(`[xhh-TL][sign] game=${game} uid=${uid} region=${server} phase=info retcode=-10002`)
       return { code: 'no_role', msg: `${label} 未查询到签到角色，请稍后重试并核对绑定 UID`, game, uid }
@@ -252,7 +256,8 @@ async function doSignOne(uid, cookie, game = 'gs', opts = {}) {
       log.mark(`[xhh-TL][sign] game=${game} uid=${uid} region=${server} phase=sign retcode=-10002`)
       return { code: 'no_role', msg: `${label} 未查询到签到角色，请稍后重试并核对绑定 UID`, game, uid }
     }
-    if (rc === 0 && game === 'hyg') {
+    if (rc === -500007) return { code: 'maintenance', msg: `${label} 签到维护中，请稍后重试`, game, uid }
+    if (rc === 0 && ['hyg', 'bh3'].includes(game)) {
       const confirmed = await readInfo(cookie)
       if (Number(confirmed?.retcode) !== 0 || confirmed?.data?.is_sign !== true) return { code: 'fail', msg: `${label} 签到结果暂未确认，请稍后查询`, game, uid }
     }

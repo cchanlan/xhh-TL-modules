@@ -2,7 +2,7 @@ import { taskIsCurrent } from '../utils/taskLifecycle.js'
 import { subscriptionRoute, deliveryGroup, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
 /** 米游社签到：保留个人手动签到，主人统一管理全部 CK 的每日自动签到。
  * #全部游戏签到（群友仅本人；主人bot全部账号），#开启全部游戏签到 / #关闭全部游戏签到（仅主人）
- * #原神签到 / #星铁签到 / #绝区零签到 / #星布谷地签到（个人手动）
+ * #原神签到 / #星铁签到 / #绝区零签到 / #星布谷地签到 / #崩坏3签到（个人手动）
  * #签到列表 / #签到状态 / #签到查询（可加“自动”前缀）
  */
 
@@ -16,6 +16,7 @@ import { getServer } from '../utils/mysClient.js'
 import { getAllSignOwners, discoverSignAccounts } from '../utils/allSignAccounts.js'
 import { getSignAccounts } from '../utils/signAccounts.js'
 import { getHygSignAccounts } from '../utils/hygAccounts.js'
+import { getBh3SignAccounts } from '../utils/bh3Accounts.js'
 import { signCookieFor } from '../utils/signCookieLifecycle.js'
 import { signOne, GAME_LABEL } from '../utils/signClient.js'
 import { config, pluginDir, toFileUrl, toDataUrl } from '../utils/pluginConfig.js'
@@ -31,13 +32,14 @@ const DEFAULT_CRON = '0 2 * * *'
 const LOCK_KEY = Symbol.for('xhh-TL.auto-sign.running.v2')
 const running = globalThis[LOCK_KEY] || (globalThis[LOCK_KEY] = new Map())
 
-const GAMES = ['gs', 'sr', 'zzz', 'hyg']
+const GAMES = ['gs', 'sr', 'zzz', 'hyg', 'bh3']
 
 const GAME_ALIAS = {
   gs: '(?:原神|yuanshen|ys)',
   sr: '(?:星铁|崩铁|星穹铁道|xt)',
   zzz: '(?:绝区零|zzz)',
   hyg: '(?:星布谷地|星布|谷地|hyg|planet)',
+  bh3: '(?:崩坏3|崩坏三|崩三|bh3)',
 }
 
 // 汇总图各游戏行图标（resources/help/icons 下的 logo）
@@ -46,6 +48,7 @@ const GAME_ICON = {
   sr: 'help/icons/sr-logo.webp',
   zzz: 'help/icons/zzz.webp',
   hyg: 'auto_sign/hyg.png',
+  bh3: 'auto_sign/bh3.png',
 }
 
 // ============ 配置读写 ============
@@ -92,7 +95,7 @@ export class autoSign extends plugin {
 
     super({
       name: '[小火花]米游社自动签到',
-      dsc: '原神/星铁/绝区零/星布谷地 每日自动签到',
+      dsc: '原神/星铁/绝区零/星布谷地/崩坏3 每日自动签到',
       event: 'message',
       priority: -Infinity,
       rule: [
@@ -104,6 +107,7 @@ export class autoSign extends plugin {
         { reg: `^\\s*#?${GAME_ALIAS.sr}签到\\s*$`, fnc: 'signSr' },
         { reg: `^\\s*#?${GAME_ALIAS.zzz}签到\\s*$`, fnc: 'signZzz' },
         { reg: `^\\s*#?${GAME_ALIAS.hyg}签到\\s*$`, fnc: 'signHyg' },
+        { reg: `^\\s*#?${GAME_ALIAS.bh3}签到\\s*$`, fnc: 'signBh3' },
         // 列表
         { reg: '^\\s*#?(?:自动)?签到(?:列表|状态|查询)\\s*$', fnc: 'listSubs' },
       ],
@@ -183,7 +187,7 @@ export class autoSign extends plugin {
         readErrors += found.errors.length
         for (const game of GAMES) {
           if (!current()) break
-          const accounts = found.games[game].filter(a => {
+          const accounts = (found.games[game] || []).filter(a => {
             const key = game + ':' + a.region + ':' + a.uid
             if (roles.has(key)) return false
             roles.add(key); return true
@@ -232,6 +236,7 @@ export class autoSign extends plugin {
   async signSr(e) { return this._signNow(e, 'sr') }
   async signZzz(e) { return this._signNow(e, 'zzz') }
   async signHyg(e) { return this._signNow(e, 'hyg') }
+  async signBh3(e) { return this._signNow(e, 'bh3') }
 
   async _signNow(e, game) {
     if (this._groupOnly(e) || this._disabled(e)) return true
@@ -251,6 +256,10 @@ export class autoSign extends plugin {
       e.reply('读取账号失败，请稍后重试~', quoteEnabled())
       return true
     }
+    if (!results.length && game === 'bh3') {
+      e.reply('当前已登录的米游社账号没有崩坏3角色，请先进入游戏创建角色，再发送 #崩坏3签到', quoteEnabled())
+      return true
+    }
     if (!results.length && game === 'hyg') {
       e.reply('当前米游社账号没有星布谷地角色，请先进入游戏创建角色，再发送 #星布谷地签到', quoteEnabled())
       return true
@@ -260,7 +269,7 @@ export class autoSign extends plugin {
       return true
     }
     const lines = [`${label}签到结果：`]
-    for (const r of results) lines.push(`· ${r.uid}：${r.msg}`)
+    for (const r of results) lines.push(`· ${r.uid}${r.regionName ? `（${r.regionName}）` : ""}：${r.msg}`)
     e.reply(lines.join('\n'), quoteEnabled())
     return true
   }
@@ -280,6 +289,7 @@ export class autoSign extends plugin {
    * @returns {Promise<Array<{uid,code,msg,game}>>}
    */
   async _accounts(user, game, e, qq) {
+    if (game === 'bh3') return getBh3SignAccounts(user, { e, qq })
     return game === 'hyg' ? getHygSignAccounts(user, { e, qq }) : { accounts: getSignAccounts(user, game), errors: [] }
   }
 
@@ -293,7 +303,7 @@ export class autoSign extends plugin {
     logger?.debug?.(`[xhh-TL][自动签到] ${qq}/${game} 可签角色=${accounts.map(({ uid, ltuid }) => `${uid}@${ltuid}`).join(',') || '无'}`)
     if (!accounts.length) return results
 
-    for (const { uid, ltuid, ck: boundCk, region, sourceUid, sourceGame } of accounts) {
+    for (const { uid, ltuid, ck: boundCk, region, regionName, sourceUid, sourceGame } of accounts) {
       if (!taskIsCurrent() || config().auto_sign_enable === false || (prepared?.current && !prepared.current())) break
       const key = game + ':' + (region || getServer(uid, game)) + ':' + uid
       if (prepared?.cache?.has(key)) { results.push(prepared.cache.get(key)); continue }
@@ -308,6 +318,7 @@ export class autoSign extends plugin {
           e: event, qq, region, bindingUid: sourceUid, bindingGame: sourceGame,
         }
         const r = await signOne(uid, ck, game, opts)
+        if (game === 'bh3') { r.region = region; r.regionName = regionName || region }
         prepared?.cache?.set(key, r)
         logger?.debug?.(`[xhh-TL][自动签到] ${qq}/${game} uid=${uid} ltuid=${ltuid} 结果=${r.code}`)
         results.push(r)
@@ -461,6 +472,6 @@ export default autoSign
 
 // 关掉 auto_sign_enable 后，签到与自动签到订阅指令都不再响应
 guardModule(autoSign, 'auto_sign', [
-  'signGs', 'signSr', 'signZzz', 'signHyg',
+  'signGs', 'signSr', 'signZzz', 'signHyg', 'signBh3',
   'listSubs', 'signAll', 'onAll', 'offAll',
 ])

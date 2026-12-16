@@ -1,7 +1,7 @@
 {
   "id": "auto_sign",
   "label": "米游社自动签到",
-  "description": "四游戏个人签到与全部 CK 角色签到，主人可开启每日凌晨 2 点全量自动签到。",
+  "description": "五游戏个人签到与全部 CK 角色签到，崩坏3逐区服处理全部角色；主人可开启每日凌晨 2 点全量自动签到。",
   "coreApi": 2,
   "dependencies": [
     "shared_account",
@@ -25,7 +25,9 @@
     "resources/auto_sign/hyg.png",
     "utils/allSignAccounts.js",
     "resources/auto_sign/mys-logo.webp",
-    "resources/auto_sign/mys-mascot.png"
+    "resources/auto_sign/mys-mascot.png",
+    "utils/bh3Accounts.js",
+    "resources/auto_sign/bh3.png"
   ],
   "minCoreVersion": "2.1.0",
   "minNodeVersion": "18.17.0"
