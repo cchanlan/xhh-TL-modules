@@ -20,7 +20,7 @@ import { getBh3SignAccounts } from '../utils/bh3Accounts.js'
 import { signCookieFor } from '../utils/signCookieLifecycle.js'
 import { signOne, GAME_LABEL } from '../utils/signClient.js'
 import { config, pluginDir, toFileUrl, toDataUrl } from '../utils/pluginConfig.js'
-import { quoteEnabled } from '../utils/replyHelper.js'
+import { quoteEnabled, replyToContact } from '../utils/replyHelper.js'
 import { renderTpl } from '../utils/render.js'
 import { guardModule } from '../utils/modules.js'
 
@@ -401,9 +401,9 @@ export class autoSign extends plugin {
     if (!image) return
     try {
       const [botId,groupId]=JSON.parse(gid)
-      const {group}=deliveryGroup(groupId,botId)
+      const {bot,group}=deliveryGroup(groupId,botId)
       if(!taskIsCurrent()||(agg.stillCurrent && !agg.stillCurrent()))return
-      await group.sendMsg(segment.image(image))
+      await replyToContact({bot, self_id:botId}, group, segment.image(image))
       // 图上只剩「成功 / 失败」两列，细分唯一的去处就是这条日志 ——
       // 「凭证失效」和「撞码失败」的处理方式完全不同，排查时必须能分开看
       const detail = GAMES

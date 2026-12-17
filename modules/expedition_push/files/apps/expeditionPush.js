@@ -8,7 +8,7 @@ import { config, pluginDir, pickCharacterPortrait, toDataUrlTrim, getImageFormat
 import { guardModule, isModuleEnabled } from '../utils/modules.js'
 import { taskIsCurrent } from '../utils/taskLifecycle.js'
 import { subscriptionRoute, ownsSubscription, resolveDeliveryBot, protocolId, mention } from '../utils/delivery.js'
-import { quoteEnabled } from '../utils/replyHelper.js'
+import { quoteEnabled, replyToContact } from '../utils/replyHelper.js'
 import { renderTpl } from '../utils/render.js'
 import { roundCorners } from '../utils/renderImage.js'
 import { expeditionCardData, renderExpeditionWithTimeout } from '../utils/expeditionCard.js'
@@ -118,7 +118,7 @@ export class expeditionPush extends plugin {
     // 沿用到期提醒的顺序：@ → 图片 → 文案；渲染失败仍及时投递文字。
     const message = image ? [...(sub.group ? [mention(sub.user), '\n'] : []), image, '你的探索派遣完成啦，记得去游戏里领取奖励~'] :
       sub.group ? [mention(sub.user), '\n' + text] : text
-    const result = await target.sendMsg(message)
+    const result = await replyToContact({bot, self_id:sub.bot}, target, message)
     if (!expeditionDeliverySucceeded(result)) throw new Error('派遣提醒未确认送达')
     return true
   }

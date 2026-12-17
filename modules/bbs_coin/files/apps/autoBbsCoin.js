@@ -14,7 +14,7 @@ import Runtime from '../../../lib/plugins/runtime.js'
 import { runCoinTask, queryCoin, listBbsAccounts, listBbsOwners, FORUMS } from '../utils/bbsCoinClient.js'
 import { createUser } from '../utils/userBind.js'
 import { signCookieFor, checkSignCookie, retrySignCookie } from '../utils/signCookieLifecycle.js'
-import { quoteEnabled } from '../utils/replyHelper.js'
+import { quoteEnabled, replyToContact } from '../utils/replyHelper.js'
 import { renderTpl } from '../utils/render.js'
 import {
   config,
@@ -438,9 +438,9 @@ export class autoBbsCoin extends plugin {
     if (!image) return
     try {
       const [botId,groupId]=JSON.parse(gid)
-      const {group}=deliveryGroup(groupId,botId)
+      const {bot,group}=deliveryGroup(groupId,botId)
       if(!taskIsCurrent()||(agg.stillCurrent && !agg.stillCurrent()))return
-      await group.sendMsg(segment.image(image))
+      await replyToContact({bot, self_id:botId}, group, segment.image(image))
       logger?.mark?.(`[xhh-TL][米游币] 已发送群 ${gid} 汇总图（今日 +${agg.gained} 币，${rows.length} 个版块${agg.pending ? `，${agg.pending} 个待入账` : ''}${note ? `，${note}` : ''}）`)
       return true
     } catch (err) {

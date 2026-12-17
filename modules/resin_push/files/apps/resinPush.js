@@ -42,7 +42,7 @@ import { StaminaService as TL } from '../utils/staminaService.js'
 import { createUser } from '../utils/userBind.js'
 import { config, getRenderScaleStyle, pluginDir } from '../utils/pluginConfig.js'
 import { listWavesAccounts, fetchWavesStamina, isWavesTlEnabled, getWavesEnvError } from '../utils/moduleOptional.js'
-import { quoteEnabled } from '../utils/replyHelper.js'
+import { quoteEnabled, replyToContact } from '../utils/replyHelper.js'
 import { registerReminderHooks, scheduleTimers, refreshUidTimers, timerStats, timerSnapshot, evaluateSnapshot } from '../utils/moduleOptional.js'
 import { guardModule, isModuleEnabled } from '../utils/modules.js'
 
@@ -660,7 +660,7 @@ export class resinPush extends StaminaPushService {
     try {
       const group = fakeE.group
       if(!taskIsCurrent()||!current())return false
-      await group.sendMsg([mention(sub.user || qq), ` ${tip}\n`, imgSeg])
+      await replyToContact(fakeE, group, [mention(sub.user || qq), ` ${tip}\n`, imgSeg])
       // 带上 UID 与真实账号：多账号/全推送排查重复推送时，光有 QQ 分不清是哪个号。
       // uid=请求的 UID，sid=实际返回数据的凭证属主（两者不一致即说明选号串了）。
       const logUid = forceUid || item?.uid || '?'

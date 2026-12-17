@@ -21,6 +21,6 @@
     "resources/expedition/Reminder.html",
     "resources/expedition/Reminder.css"
   ],
-  "minCoreVersion": "2.1.4",
+  "minCoreVersion": "2.1.11",
   "minNodeVersion": "18.17.0"
 }

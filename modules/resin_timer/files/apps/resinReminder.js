@@ -42,7 +42,7 @@ import { StaminaService as TL } from '../utils/staminaService.js'
 import { createUser } from '../utils/userBind.js'
 import { config, getRenderScaleStyle, pluginDir } from '../utils/pluginConfig.js'
 import { listWavesAccounts, fetchWavesStamina, isWavesTlEnabled, getWavesEnvError } from '../utils/moduleOptional.js'
-import { quoteEnabled } from '../utils/replyHelper.js'
+import { quoteEnabled, replyToContact } from '../utils/replyHelper.js'
 import { registerReminderHooks, scheduleTimers, refreshUidTimers, timerStats, timerSnapshot, evaluateSnapshot } from '../utils/moduleOptional.js'
 import { isModuleEnabled } from '../utils/modules.js'
 
@@ -156,7 +156,7 @@ export class resinReminder extends StaminaPushService {
         segs.push(text)
         if(!taskIsCurrent())return
         if(!this.reminderTargets('gs',uid).some(live=>live.qq===t.qq&&subscriptionMatches(live,t)))continue
-        await group.sendMsg(segs)
+        await replyToContact(fakeE, group, segs)
         ok++
         logger?.mark?.(`[xhh-TL][到期提醒] 已提醒 ${type} uid=${uid} → ${t.qq}@群${t.group}${imgSeg ? '' : '（无图）'}`)
       } catch (err) {

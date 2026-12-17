@@ -17,6 +17,6 @@
   "sourceFiles": [
     "apps/resinPush.js"
   ],
-  "minCoreVersion": "2.1.0",
+  "minCoreVersion": "2.1.11",
   "minNodeVersion": "18.17.0"
 }

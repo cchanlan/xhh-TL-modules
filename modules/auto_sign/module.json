@@ -29,6 +29,6 @@
     "utils/bh3Accounts.js",
     "resources/auto_sign/bh3.png"
   ],
-  "minCoreVersion": "2.1.0",
+  "minCoreVersion": "2.1.11",
   "minNodeVersion": "18.17.0"
 }

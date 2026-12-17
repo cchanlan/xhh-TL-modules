@@ -23,6 +23,6 @@
     "utils/gsWikiAssets.js",
     "utils/gsWikiCache.js"
   ],
-  "minCoreVersion": "2.1.6",
+  "minCoreVersion": "2.1.11",
   "minNodeVersion": "18.17.0"
 }

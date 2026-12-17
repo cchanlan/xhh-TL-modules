@@ -26,6 +26,6 @@
     "utils/srGachaSources.js",
     "utils/xlsxReader.js"
   ],
-  "minCoreVersion": "2.1.0",
+  "minCoreVersion": "2.1.11",
   "minNodeVersion": "18.17.0"
 }

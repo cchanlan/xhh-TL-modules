@@ -1,9 +1,10 @@
+import { replyImage } from '../utils/replyHelper.js'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import plugin from '../../../lib/plugins/plugin.js'
 import { config, getImageFormat, getRenderScaleValue } from '../utils/pluginConfig.js'
 import { guardModule } from '../utils/modules.js'
-import { renderTpl } from '../utils/render.js'
+import { renderTpl, imageFormatForEvent } from '../utils/render.js'
 import { getWikiIndex, enrichWikiAssets, getWikiPage, refreshWikiIndex } from '../utils/srWikiClient.js'
 import { resolveWikiName, wikiCategory, parseWikiCommand } from '../utils/srWikiNames.js'
 import { normalizeWikiPage, paginateWiki } from '../utils/srWikiView.js'
@@ -98,11 +99,11 @@ export class srWiki extends plugin {
       if (!entry) return false
       // 单页概览按词条复用（不同别名同图）。章节、全文及多页仍按请求生成翻页提示。
       const simple = !command.detail && command.pageNumber === 1
-      const format = getImageFormat()
+      const format = imageFormatForEvent(e, getImageFormat())
       const cache = simple && cacheName('page', [templateHash, index.updatedAt, entry.version, entry.id,
         getRenderScaleValue(config()), format], format)
       const saved = cache && await readCache(cache)
-      if (saved) { await e.reply(segment.image(saved)); return true }
+      if (saved) { await replyImage(e, saved); return true }
       const page = await getWikiPage(entry, index)
       const view = normalizeWikiPage(page, { detail: command.detail, section: command.section, category: wikiCategory(index, entry) })
       if (command.section && !view.availableSections.includes(command.section)) {
@@ -117,7 +118,7 @@ export class srWiki extends plugin {
       const buffer = await renderTpl(e, { tpl: 'sr_wiki/sr_wiki', data, saveId: `srwiki-${entry.id}-${data.pageNumber}`, reply: false, rem: true })
       if (!buffer) throw new Error('Wiki render failed')
       if (cache && complete && pages.length === 1 && imageType(buffer)) await writeCache(cache, buffer)
-      await e.reply(segment.image(buffer))
+      await replyImage(e, buffer)
       if (pages.length > 1) await e.reply(`第${command.pageNumber}/${pages.length}页${command.pageNumber < pages.length ? '，继续查看：' + data.nextCommand : ''}`)
     } catch (error) {
       globalThis.logger?.error?.('[小火花星铁图鉴] 查询出图失败', error)
