@@ -92,13 +92,19 @@ export async function wikiRequest(route) {
 function validIndex(index) {
   return index?.schema === 2 && index.source === 'nanoka' && validVersion(index.latest) && validVersion(index.live) && index.entries?.length && index.categories?.length
 }
+// 模块内置目录升级后不能被旧磁盘缓存覆盖；同修订保留已下载目录。
+export function selectWikiIndex(bundled, saved) {
+  const valid = [saved, bundled].filter(validIndex)
+  if (!valid.length) throw new Error('Invalid bundled wiki index')
+  const revision = value => Number.isFinite(value?.updatedAt) ? value.updatedAt : 0
+  return valid.reduce((best, row) => revision(row) > revision(best) ? row : best)
+}
 export function refreshWikiIndex() {
   if (refreshPromise) return refreshPromise
   refreshPromise = (async () => {
-    const index = await wikiRequest('index.json')
-    if (!validIndex(index)) throw new Error('Invalid resource repository index')
-    index.resourceRepository = 'gitcode'
-    index.repositoryFetchedAt = Date.now()
+    const remote = await wikiRequest('index.json')
+    if (!validIndex(remote)) throw new Error('Invalid resource repository index')
+    const index = { ...selectWikiIndex(await getWikiIndex(true), remote), resourceRepository: 'gitcode', repositoryFetchedAt: Date.now() }
     await writeCache('xhh-index.json', index)
     epoch = cacheEpoch()
     retryAfter = 0
@@ -114,10 +120,10 @@ export async function getWikiIndex(localOnly = false) {
     retryAfter = 0
     indexPromise = (async () => {
       const saved = await readCache('xhh-index.json')
-      if (validIndex(saved)) return saved
-      const bundled = JSON.parse(await fs.readFile(bundledIndex, 'utf8'))
-      if (!validIndex(bundled)) throw new Error('Invalid bundled wiki index')
-      return bundled
+      let bundled
+      try { bundled = JSON.parse(await fs.readFile(bundledIndex, 'utf8')) }
+      catch (error) { if (!validIndex(saved)) throw error }
+      return selectWikiIndex(bundled, saved)
     })().catch(error => { indexPromise = null; throw error })
   }
   const index = await indexPromise

@@ -47,6 +47,7 @@ export class gsWiki extends plugin {
       const index = await withWikiCache(() => getWikiIndex())
       await e.reply(['原神图鉴目录 · nanoka', '含未实装词条，测试数据可能调整', ...index.categories.filter(row => row.id !== '25').map(row => `${row.name}：${row.count}`),
         '发送 #苍耀、#火神专武、#女皇专武、#绝缘套 查询',
+        '新测试武器：#萍末专武、#钟离新专武（暂名，未实装）',
         '查物品请发 #原石图鉴、#尘歌壶图鉴、#精准计算图鉴', '同名时发送 #原神图鉴 分类 名称',
         '查看完整内容：#原神图鉴 名称 详情', '查看指定章节：#原神图鉴 名称 章节 章节名'].join('\n'))
     } catch (error) {
