@@ -1,0 +1,26 @@
+{
+  "id": "strategy",
+  "label": "角色攻略",
+  "description": "原神与星铁角色攻略，检查现有作者新帖并更新原攻略图，支持来源筛选、持久缓存及失败保留旧数据。",
+  "coreApi": 2,
+  "dependencies": [],
+  "entries": [
+    {
+      "path": "apps/strategy.js",
+      "export": "strategy"
+    }
+  ],
+  "internal": false,
+  "requiresMiao": false,
+  "sourceFiles": [
+    "apps/strategy.js",
+    "utils/strategyCatalog.js",
+    "utils/strategyNames.js",
+    "utils/strategyStore.js",
+    "resources/strategy/catalog.json",
+    "resources/strategy/updates.json",
+    "utils/strategyAuthors.js"
+  ],
+  "minCoreVersion": "2.1.8",
+  "minNodeVersion": "18.17.0"
+}

@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "verifiedAt": "2026-12-17T11:02:10.365Z",
+  "games": {
+    "gs": [
+      {
+        "id": "冰/安娜丝塔夏",
+        "group": "冰",
+        "name": "安娜丝塔夏",
+        "records": [
+          {
+            "author": "Asgater",
+            "article": "https://www.miyoushe.com/ys/article/80245833",
+            "url": "https://upload-bbs.miyoushe.com/upload/2026/12/14/79695828/baf1c27f5279cf6ec2c448af74382780_6777652293687131787.png",
+            "date": "2026-12-14",
+            "version": "7.3"
+          },
+          {
+            "author": "HoYo青枫",
+            "article": "https://www.miyoushe.com/ys/article/80290315",
+            "url": "https://upload-bbs.miyoushe.com/upload/2026/12/17/285802042/90195aabf52c7d401bf80f9d257c2953_5428522870374788210.png",
+            "date": "2026-12-17",
+            "version": "7.3"
+          },
+          {
+            "author": "荧岁镇太辰",
+            "article": "https://www.miyoushe.com/ys/article/80297838",
+            "url": "https://upload-bbs.miyoushe.com/upload/2026/12/16/176897769/ece3584659c1c708843337077a040808_6473942782194861458.png",
+            "date": "2026-12-16",
+            "version": "7.3"
+          },
+          {
+            "author": "猫冬",
+            "article": "https://www.miyoushe.com/ys/article/80260289",
+            "url": "https://upload-bbs.miyoushe.com/upload/2026/12/14/74019947/9c97a728202ed9544e5faaf31d2227d6_3096160192076221439.png",
+            "date": "2026-12-14",
+            "version": "7.3",
+            "note": "创作体验服攻略，数值与效果请以正式服内容为准。"
+          }
+        ]
+      },
+      {
+        "id": "雷/达妮卡",
+        "group": "雷",
+        "name": "达妮卡",
+        "records": [
+          {
+            "author": "Asgater",
+            "article": "https://www.miyoushe.com/ys/article/80270596",
+            "url": "https://upload-bbs.miyoushe.com/upload/2026/12/15/79695828/ea3bc3c482a5d0833b315dfe95e976cd_3583295775415437829.png",
+            "date": "2026-12-15",
+            "version": "7.3"
+          },
+          {
+            "author": "HoYo青枫",
+            "article": "https://www.miyoushe.com/ys/article/80289550",
+            "url": "https://upload-bbs.miyoushe.com/upload/2026/12/14/285802042/2bde3cfbc289b375b06193e3157e5bf0_8592054039198705712.png",
+            "date": "2026-12-14",
+            "version": "7.3"
+          },
+          {
+            "author": "荧岁镇太辰",
+            "article": "https://www.miyoushe.com/ys/article/80300989",
+            "url": "https://upload-bbs.miyoushe.com/upload/2026/12/16/176897769/f7268f4fdc923b90a073ac1e81bfd421_9072643827313449423.png",
+            "date": "2026-12-16",
+            "version": "7.3"
+          },
+          {
+            "author": "猫冬",
+            "article": "https://www.miyoushe.com/ys/article/80260010",
+            "url": "https://upload-bbs.miyoushe.com/upload/2026/12/14/74019947/dde67200cecaf909e19b75e125a5d596_6496527895542887191.png",
+            "date": "2026-12-14",
+            "version": "7.3",
+            "note": "创作体验服攻略，数值与效果请以正式服内容为准。"
+          }
+        ]
+      }
+    ]
+  }
+}
