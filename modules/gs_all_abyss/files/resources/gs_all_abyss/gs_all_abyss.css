@@ -18,7 +18,7 @@ h1{font:900 56rem/1.2 var(--serif);letter-spacing:6rem;margin-left:10rem}
 .account img{width:81rem;height:81rem;border:2rem solid #baa279;border-radius:50%;padding:3rem;background:#fffefa}
 .account strong{font-size:27rem}
 .uid{font:700 21rem/1.4 Georgia;color:var(--tone);margin-top:5rem;letter-spacing:1.5rem}
-.columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:60rem;padding-top:16rem}
+.columns{display:grid;grid-template-columns:repeat(var(--mode-count,3),minmax(0,1fr));gap:60rem;padding-top:16rem}
 .column{min-width:0;display:flex;flex-direction:column;position:relative;--accent:#806247;--deep:#76502e;--pale:#f6eddf;--rim:#cdb18b}
 .column+.column:before{position:absolute;content:'';left:-30rem;top:7rem;bottom:2rem;width:1.5rem;background:#dccebb}
 .hard{--accent:#577876;--deep:#385f5b;--pale:#e8f2ed;--rim:#a2c3b7}
@@ -57,10 +57,10 @@ h1{font:900 56rem/1.2 var(--serif);letter-spacing:6rem;margin-left:10rem}
 .props{justify-content:center;gap:10rem;font:600 17rem/1.3 Georgia;color:var(--sub);font-variant-numeric:lining-nums}
 .rarity{font:600 16rem 'Noto Sans CJK SC','Noto Sans SC';color:#a77025}
 .four .rarity{color:#805e98}
-.gear{height:54rem;justify-content:center;gap:7rem}
-.gear img{display:block;object-fit:contain}
-.gear .weapon{width:54rem;height:54rem}
-.gear .relic{width:45rem;height:45rem}
+.gear{height:120rem;justify-content:center;gap:6rem;margin-top:5rem}
+.gear img{display:block;object-fit:contain;flex:none}
+.gear .weapon{width:84rem;height:110rem}
+.gear .relic{width:64rem;height:64rem}
 .gear span{color:#4f796f;font-size:17rem}
 .room .heading b{color:#c18d3b;letter-spacing:4rem;font-size:24rem}
 .side{text-align:center;width:105rem;border-right:1rem solid #d7c7b5;color:var(--sub);margin-right:10rem;padding:7rem 17rem 7rem 0}
@@ -139,9 +139,9 @@ footer span{color:var(--sub)}
 .leader b{font-size:18rem}
 .role .heading time{font-size:20rem}
 
-.gear .weapon.tilt{width:42rem;height:42rem;transform:rotate(31deg);margin:0 8rem}
-.gear:has(img:nth-child(3)){gap:3rem}
-.gear:has(img:nth-child(3)) .relic{width:38rem;height:38rem}
+.gear .weapon.tilt{width:78rem;height:104rem;transform:rotate(31deg);margin:0}
+.gear:has(img:nth-child(3)){gap:4rem}
+.gear:has(img:nth-child(3)) .relic{width:56rem;height:56rem}
 .account strong{display:block;overflow-wrap:anywhere;max-width:610rem}
 .empty{color:var(--sub);padding:32rem 0}
 .face{flex:none}
@@ -167,3 +167,14 @@ footer span{color:var(--sub)}
 
 .scene{position:absolute;inset:0;z-index:-2;background:center/cover no-repeat;opacity:.035;mask-image:linear-gradient(transparent,#000 15%,#000 84%,transparent)}
 body.theme-dark{--ink:#f8f2ff;--sub:#d6cfe1;--tone:#ebce9e;color:var(--ink);background:#19192a}.theme-dark .sky,.theme-dark .mountains{opacity:.3}.theme-dark .sub{background:#775b47}
+
+/* 无战绩模式不占位；单/双模式保持原每栏阅读尺度。 */
+body.modes-1{width:1080rem}
+body.modes-2{width:2070rem}
+body.modes-1 .brand{display:none}
+body.modes-1 header{gap:24rem}
+body.modes-1 footer{height:auto;min-height:90rem;flex-wrap:wrap;padding:16rem 0;gap:8rem 16rem;font-size:17rem}
+body.modes-1 footer>.rule{display:none}
+body.modes-1 footer>b{white-space:nowrap}
+body.modes-1 footer>span{order:3;flex-basis:100%}
+body.modes-1 footer>strong{margin-left:auto}

@@ -107,3 +107,5 @@ body.sr-mobile{width:960rem}
 .sr-mobile .node,.sr-mobile #peak .node{border:0;padding:0}
 .sr-mobile footer{gap:10rem;flex-wrap:wrap;font-size:17rem}
 .sr-mobile .barcode{display:none}
+
+.gear-missing{font-size:16rem;line-height:1.35;color:var(--dim);white-space:nowrap}

@@ -174,8 +174,12 @@ function buildAbyssSection(resAbyss, avatarDataMap) {
   if (!resAbyss || !Array.isArray(resAbyss.floors) || !resAbyss.floors.length) {
     return { ok: false, reason: '无深渊数据' }
   }
-  const floors = resAbyss.floors.filter(f => Number(f.index) === 12)
-  const appearances = gsCountAvatars(resAbyss.floors.flatMap(f => (f.levels || []).flatMap(lv =>
+  const playedFloors = resAbyss.floors.map(f => ({ ...f, levels: (f.levels || []).map(lv => ({ ...lv,
+    battles: (lv.battles || []).map(b => ({ ...b, avatars: (b.avatars || []).filter(a => Number(a?.id || a?.avatar_id) > 0) })).filter(b => b.avatars.length),
+  })).filter(lv => lv.battles.length) })).filter(f => f.levels.length)
+  if (!playedFloors.length) return { ok: false, reason: '无深渊战绩' }
+  const floors = playedFloors.filter(f => Number(f.index) === 12)
+  const appearances = gsCountAvatars(playedFloors.flatMap(f => (f.levels || []).flatMap(lv =>
     (lv.battles || []).map(b => (b.avatars || []).map(a => resolveById(a.id || a.avatar_id, avatarDataMap, a))))))
   const floorList = floors.map(floor => {
     const levels = (floor.levels || []).map(level => {
@@ -282,18 +286,14 @@ function buildHardSection(lvs, popularityList, avatarDataMap) {
   if (!lvs) return { ok: false, reason: '无危战数据' }
 
   function score(data) {
-    if (data?.has_data) return data.best.difficulty * 1000 - data.best.second
+    if (data?.has_data && data.best && data.challenge?.some(ch => ch.teams?.some(a => Number(a?.avatar_id) > 0))) return (Number(data.best.difficulty) || 0) * 1000 - (Number(data.best.second) || 0)
     return 0
   }
   // 取 single / mp 更优
-  const singleScore = score(lvs.single)
-  const mpScore = score(lvs.mp)
-  if (singleScore >= mpScore && lvs.single?.has_data) lvs.best = lvs.single
-  else if (lvs.mp?.has_data) lvs.best = lvs.mp
-  else if (lvs.single?.has_data) lvs.best = lvs.single
-  else return { ok: false, reason: '无危战通关' }
-
-  if (!lvs.best?.has_data) return { ok: false, reason: '无危战通关' }
+  const played = [lvs.single, lvs.mp].filter(data => data?.has_data && data.best && data.challenge?.some(ch => ch.teams?.some(a => Number(a?.avatar_id) > 0)))
+  if (!played.length) return { ok: false, reason: '无危战通关' }
+  const best = played.sort((a, b) => score(b) - score(a))[0]
+  lvs = { ...lvs, best: { ...best, challenge: best.challenge.map(ch => ({ ...ch, teams: (ch.teams || []).filter(a => Number(a?.avatar_id) > 0) })).filter(ch => ch.teams.length) } }
 
   let hc
   try {
@@ -355,6 +355,7 @@ function buildHardSection(lvs, popularityList, avatarDataMap) {
     }
   })
 
+  if (!challs.some(ch => ch.avatars.length)) return { ok: false, reason: '无危战战绩' }
   const diffMap = { 1: '普通', 2: '进阶', 3: '困难', 4: '险恶', 5: '无畏', 6: '绝境' }
   return {
     ok: true,
@@ -373,14 +374,14 @@ function buildRoleSection(lvs, avatarDataMap) {
   const rounds = lvs.detail?.rounds_data || []
   const stages = []
   for (const round of rounds) {
-    if (!isKeyRound(round)) continue
+    if (!isKeyRound(round) || !round.avatars?.some(a => Number(a?.avatar_id) > 0)) continue
     const isTarot = !!round.is_tarot
     const roundId = Number(round.round_id)
     const tarotNo = Number(round.tarot_serial_no || 0)
     const title = isTarot
       ? `圣牌挑战 ${intToRoman(tarotNo || 1)}`
       : `第 ${roundId} 幕`
-    const avatars = (round.avatars || []).map(a => {
+    const avatars = (round.avatars || []).filter(a => Number(a?.avatar_id) > 0).map(a => {
       const type = Number(a.avatar_type || 1)
       return resolveById(a.avatar_id, avatarDataMap, {
         level: a.level,
@@ -651,6 +652,7 @@ export class gsAllAbyss extends plugin {
       abyss,
       hard,
       role,
+      modeCount: [abyss, hard, role].filter(section => section.ok).length,
 
     }
 

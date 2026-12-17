@@ -26,11 +26,11 @@
 .character-level{font:600 17rem/1.35 Georgia;color:var(--sub);gap:10rem;justify-content:center}
 .character-level strong{color:#ab7428;font:600 16rem 'Noto Sans CJK SC','Noto Sans SC'}
 .four .character-level strong{color:#82639b}
-.gear{height:63rem;margin-top:2rem;gap:3rem;justify-content:center}
-.gear img{width:47rem;height:47rem;object-fit:contain;flex:none}
-.gear img.weapon{width:62rem;height:62rem}
+.gear{height:116rem;margin-top:5rem;gap:4rem;justify-content:center}
+.gear img{width:60rem;height:60rem;object-fit:contain;flex:none}
+.gear img.weapon{width:70rem;height:106rem}
 .gear .guestnote{font-size:16rem;color:#54756b}
-.gear img+img{margin-left:4rem}
+.gear img+img{margin-left:0}
 .source{font-size:15rem;color:var(--sub)}
 .targets{border-left:1rem solid #e1d5c4;display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:8rem;padding-left:23rem;position:relative}
 .targets h4{font-size:17rem;line-height:1.35;color:var(--accentink);letter-spacing:3rem;display:flex;gap:11rem;align-items:center;justify-content:center;font-weight:600}
@@ -47,10 +47,10 @@
 .targets.multi{gap:6rem}
 .targets.multi h4{margin-bottom:3rem}
 body{width:1080rem}
-.gear img.tilt{width:48rem;height:48rem;transform:rotate(31deg);margin:0 7rem}
+.gear img.tilt{width:64rem;height:104rem;transform:rotate(31deg);margin:0}
 .gear img.weapon{object-fit:contain}
-.gear:has(img:nth-child(3)){gap:0}
-.gear:has(img:nth-child(3)) img:not(.weapon){width:39rem;height:39rem;margin-left:2rem}
+.gear:has(img:nth-child(3)){gap:3rem}
+.gear:has(img:nth-child(3)) img:not(.weapon){width:44rem;height:44rem;margin-left:0}
 .targets.multi .target{flex-wrap:wrap}
 .target b{flex:1;min-width:0}
 .stageheader{min-height:44rem;height:auto}

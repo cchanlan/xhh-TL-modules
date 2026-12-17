@@ -121,12 +121,9 @@ function processChallengeData(res, tag, type) {
   let floors = Array.isArray(res?.all_floor_detail) ? res.all_floor_detail : [];
   logger.info(`[xhh-TL][allAbyss] ${tag} 原始楼层数据: ${floors.length} 个, 楼层: ${floors.map(f => f?.floor || f?.name || '未知').join(', ')}`);
 
-  // 先滤掉没打的关卡（node 全空 / 快速通关的旧记录）
-  if (tag === 'chaos' || tag === 'story') {
-    floors = floors.filter(f => !f?.is_fast && (f?.node_1 || f?.node_2 || f?.node_3));
-  } else if (tag === 'boss') {
-    floors = floors.filter(f => !f?.is_fast && (f?.node_1?.avatars?.length || f?.node_2?.avatars?.length || f?.node_3?.avatars?.length));
-  }
+  // 配置节点对象、默认0分和空阵容不是战绩。先按实际出战队伍过滤，再选已打最高难度。
+  const playedNode = node => Array.isArray(node?.avatars) && node.avatars.some(a => Number(a?.id) > 0);
+  floors = floors.filter(f => !f?.is_fast && [f?.node_1, f?.node_2, f?.node_3].some(playedNode));
 
   // 只留账号打到的最高难度：接口的 all_floor_detail 按难度降序（十二层→一层、难度04→01），
   // 滤掉没打的后取首个即可。层数/难度写死在代码里迟早会过期，按接口顺序取才跟得上版本。
@@ -135,8 +132,8 @@ function processChallengeData(res, tag, type) {
   if (floors.length === 0) return null;
 
   const normalizeNode = (node) => {
-    if (!node) return null;
-    const avatars = lodash.map(Array.isArray(node.avatars) ? node.avatars : [], a => {
+    if (!playedNode(node)) return null;
+    const avatars = lodash.map(node.avatars.filter(a => Number(a?.id) > 0), a => {
       if (!a?.id) return a;
       const char = Character.get(a.id, true);
       if (char) {
@@ -203,7 +200,7 @@ function processPeakData(res) {
 
   const normalizeAvatars = (avatars) => {
     if (!avatars) return [];
-    return lodash.map(avatars, a => {
+    return lodash.map(Array.isArray(avatars) ? avatars.filter(a => Number(a?.id) > 0) : [], a => {
       const char = Character.get(a.id, true);
       if (char) {
         a.name = a.name || char.name;
@@ -264,7 +261,7 @@ function tilesFromFloors(data) {
   lodash.forEach(data?.floors || [], floor => {
     const { name, starMode } = splitFloorName(floor?.name)
     const nodes = [floor?.node1, floor?.node2, floor?.node3]
-    const valid = nodes.filter(n => n?.avatars?.length)
+    const valid = nodes.filter(n => n?.avatars?.some(a => Number(a?.id) > 0))
     lodash.forEach(valid, (node, idx) => {
       tiles.push({
         floorName: name,
@@ -290,7 +287,7 @@ function tilesFromFloors(data) {
 function tilesFromPeak(peak) {
   if (!peak) return []
   const tiles = []
-  if (peak.bossAvatars?.length) {
+  if (peak.bossAvatars?.some(a => Number(a?.id) > 0)) {
     tiles.push({
       floorName: peak.bossName || '将杀王棋',
       starMode: false,
@@ -307,7 +304,7 @@ function tilesFromPeak(peak) {
     })
   }
   lodash.forEach(peak.mobs || [], mob => {
-    if (!mob?.avatars?.length) return
+    if (!mob?.avatars?.some(a => Number(a?.id) > 0)) return
     tiles.push({
       floorName: mob.name,
       starMode: false,
@@ -346,6 +343,9 @@ export function buildSections({ chaosData, bossData, storyData, peakData }) {
       for (const tile of tiles) tile.bossIcon = bosses[tile.nodeLabel]?.icon || ''
     }
     const firstFloor = tiles[0]?.floorName
+    // round_num是整关总轮数，每个节点复用它；不能按节点相加，否则会翻倍。
+    const roundValue = item.data.floors?.find(f => splitFloorName(f?.name).name === firstFloor)?.roundNum
+    const totalRounds = ['chaos', 'story'].includes(item.key) && roundValue !== undefined && roundValue !== null && roundValue !== '' && Number.isFinite(Number(roundValue)) && Number(roundValue) >= 0 ? Number(roundValue) : null
     sections.push({
       key: item.key,
       name: item.name,
@@ -356,6 +356,7 @@ export function buildSections({ chaosData, bossData, storyData, peakData }) {
       extraStar: isPeak ? 0 : (Number(item.data.extraStar) || 0),
       best: isPeak ? (item.data.bossName || '') : (item.data.bestFloor || ''),
       battle: isPeak ? null : item.data.battleNum,
+      totalRounds,
       // 总分只算最高难度那一关，把低难度的旧场次也加进来没意义
       totalScore: isPeak ? 0 : lodash.sumBy(tiles.filter(t => t.floorName === firstFloor), t => t.score || 0),
       floorCount: isPeak ? tiles.length : (item.data.floors?.length || 0),
@@ -389,6 +390,46 @@ function eachAbyssAvatar({ chaosData, storyData, bossData, peakData }, fn) {
   eachFloors(bossData?.floors);
   lodash.forEach(peakData?.bossAvatars, fn);
   lodash.forEach(peakData?.mobs, mob => lodash.forEach(mob?.avatars, fn));
+}
+
+/** 战报普通形态与缓存加强形态可能使用不同ID；只回查宿主明确映射的同角色装备。 */
+export function resolveAbyssAvatarData(player, ids, characters = Character) {
+  const requested = [...new Set(ids.map(String))]
+  let cached = {}
+  try { cached = player.getAvatarData(ids) || {} } catch (_) {}
+  const lookup = (data, id) => Array.isArray(data) ? data.find(a => String(a?.id) === id) : data?.[id]
+  const read = id => {
+    try { return lookup(player.getAvatarData([id]) || {}, id) } catch (_) { return null }
+  }
+  const weaponImage = row => row?.weapon?.img || row?.weapon?.icon || row?.weapon?.imgs?.icon || ''
+  const relicImages = row => Array.isArray(row?.artisSet?.imgs) ? row.artisSet.imgs.filter(Boolean) : []
+  const result = {}
+  for (const id of requested) {
+    const found = lookup(cached, id) || read(id)
+    const exact = found && (!found.id || String(found.id) === id) ? found : null
+    const row = { ...(exact || {}), id: Number(id) || id }
+    // 不从前缀或相似角色名推断形态，不复制另一形态的天赋、命座、头像或战报身份。
+    if ((!weaponImage(row) || !relicImages(row).length) && typeof characters?.getAltFormId === 'function') {
+      try {
+        const alternative = String(characters.getAltFormId(Number(id), 'sr') || '')
+        const reversible = alternative !== id && /^\d+$/.test(alternative) && String(characters.getAltFormId(Number(alternative), 'sr')) === id
+        if (reversible) {
+          const sameRole = read(alternative)
+          if (sameRole && String(sameRole.id) === alternative) {
+            const sources = {}
+            if (!weaponImage(row) && weaponImage(sameRole)) { row.weapon = { ...sameRole.weapon, img: weaponImage(sameRole) }; sources.weapon = alternative }
+            if (!relicImages(row).length && relicImages(sameRole).length) { row.artisSet = { ...sameRole.artisSet, imgs: [...relicImages(sameRole)] }; sources.relics = alternative }
+            if (Object.keys(sources).length) row.equipmentSources = sources
+          }
+        }
+      } catch (_) { /* 宿主不支持或映射不完整时不猜，保留已有信息。 */ }
+    }
+    if (row.weapon && weaponImage(row)) row.weapon = { ...row.weapon, img: weaponImage(row) }
+    row.equipmentMissing = !weaponImage(row) && !relicImages(row).length
+    // 显示键始终是请求的战报ID，绝不把1310阵容改成2310。
+    result[id] = row
+  }
+  return result
 }
 
 // 处理开拓者ID兼容
@@ -474,6 +515,9 @@ export async function allAbyss(e) {
         return false;
       }
 
+      const sections = buildSections({ chaosData, bossData, storyData, peakData });
+      if (!sections.length) return e.reply('暂无可展示的深渊挑战记录');
+
       // 收集所有角色ID
       const avatarIds = [];
       const playerAvatarIds = player.getAvatarIds();
@@ -506,7 +550,7 @@ export async function allAbyss(e) {
         logger.debug('[xhh-TL][allAbyss] 刷新角色信息失败:', err.message);
       }
 
-      const avatarData = player.getAvatarData(avatarIds);
+      const avatarData = resolveAbyssAvatarData(player, avatarIds);
       lodash.forEach(avatarData, (av) => {
         if (!av?.talent) return;
         av.talentCount = Object.keys(av.talent).length;
@@ -518,8 +562,6 @@ export async function allAbyss(e) {
 
       const templateName = isMobile ? 'all-abyss-mobile' : 'all-abyss';
       const tplFile = pluginDir + `/resources/${templateName}.html`;
-      const sections = buildSections({ chaosData, bossData, storyData, peakData });
-      if (!sections.length) return e.reply('暂无可展示的深渊挑战记录');
       const renderData = {
         qq,
         qqname,

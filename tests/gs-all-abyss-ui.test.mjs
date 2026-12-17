@@ -29,9 +29,9 @@ test('只列第 12 层，上下半时间独立，统计仍覆盖全期',()=>{
 })
 test('缺第 12 层不拿低层替代，没有战报也不伪造战绩',()=>{
  const out=show(report([floor(11,4)]))
- assert.match(out,/暂无第 12 层战报/)
+ assert.doesNotMatch(out,/暂无第 12 层战报|第 12 层/)
  assert.doesNotMatch(out,/class="room unit"/)
- assert.match(show(report([])),/无深渊数据/)
+ assert.doesNotMatch(show(report([])),/column abyss|column hard|column role|无深渊数据/)
 })
 test('角色卡优先完整武器，试用不借装备，赋光限危战',()=>{
  const card=(a,highlightUp)=>render('gs_all_abyss','gs_all_abyss/char-mcard',{a,highlightUp})
@@ -44,7 +44,7 @@ test('角色卡优先完整武器，试用不借装备，赋光限危战',()=>{
 })
 test('三列排版按深渊、危战和剧诗顺序，页眉两端渐隐',()=>{
  assert.match(html,/column abyss[\s\S]*column hard[\s\S]*column role/)
- assert.match(css,/\.columns\{display:grid;grid-template-columns:repeat\(3,/)
+ assert.match(css,/\.columns\{display:grid;grid-template-columns:repeat\(var\(--mode-count,3\),/)
  assert.match(css,/mask-image:linear-gradient/)
  for (const text of [css,html,partial]) assert.doesNotMatch(text,/\/root\/|C:\\Users\\|\b\d{9,12}\b/)
 })

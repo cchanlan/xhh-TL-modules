@@ -13,16 +13,16 @@
 <div class="summary"><b>★ {{sec.star}} 星</b>{{if sec.extraStar}}<span>+ {{sec.extraStar}} 额外星</span>{{/if}}</div>
 <div class="meta"><strong>{{sec.best || sec.tiles[0].floorName}}</strong>
 {{if sec.key==='peak'}}<span>{{sec.floorCount}} 关 · {{sec.tiles.length}} 场</span><span>Boss {{sec.bossStars}} 星</span><span>精英 {{sec.mobStars}} 星</span>
-{{else}}{{if sec.battle!=null}}<span>挑战 {{sec.battle}} 次</span>{{/if}}{{if sec.totalScore}}<span>总分 {{sec.totalScore}}</span>{{/if}}{{/if}}</div><time>{{sec.period}}</time></div>
+{{else}}{{if sec.battle!=null}}<span>挑战 {{sec.battle}} 次</span>{{/if}}{{if sec.totalRounds!=null}}<span class="round-total">总轮数 {{sec.totalRounds}} 轮</span>{{/if}}{{if sec.totalScore}}<span>总分 {{sec.totalScore}}</span>{{/if}}{{/if}}</div><time>{{sec.period}}</time></div>
 <div class="nodes" style="--cols:{{sec.tiles.length}}">{{each sec.tiles t}}
 <article class="node" data-node="{{t.nodeLabel}}"><div class="head">
 {{if t.bossIcon}}<img class="boss-icon" src="{{t.bossIcon}}" alt="{{t.nodeLabel}} Boss">{{else if t.nodeLabel==='Boss' && sec.bossImg}}<img class="king" src="{{sec.bossImg}}" alt="王棋">{{/if}}
-<div class="heading"><h3>{{sec.key==='peak'?t.floorName:t.nodeLabel}}</h3><span class="stars">{{t.floorStar}} 星{{if t.floorExtraStar}} + {{t.floorExtraStar}} 额外星{{/if}}</span></div>
-<div class="stats">{{if t.score}}<b>{{t.score}} 分</b>{{/if}}{{if t.round!=null}}{{if t.score}}<span>{{t.round}} 轮</span>{{else}}<b>{{t.round}} 轮</b>{{/if}}{{/if}}{{if t.time}}<time>{{t.time}}</time>{{/if}}</div></div>
+<div class="heading"><h3>{{sec.key==='peak'?t.floorName:t.nodeLabel}}</h3>{{if sec.key!=='chaos' && sec.key!=='story'}}<span class="stars">{{t.floorStar}} 星{{if t.floorExtraStar}} + {{t.floorExtraStar}} 额外星{{/if}}</span>{{/if}}</div>
+<div class="stats">{{if sec.key!=='chaos' && sec.key!=='story'}}{{if t.score}}<b>{{t.score}} 分</b>{{/if}}{{if t.round!=null}}{{if t.score}}<span>{{t.round}} 轮</span>{{else}}<b>{{t.round}} 轮</b>{{/if}}{{/if}}{{/if}}{{if t.time}}<time>{{t.time}}</time>{{/if}}</div></div>
 <div class="party">{{each t.avatars a}}{{set av = avatars[a.id] || {} }}
 <div class="actor" data-id="{{a.id}}"><div class="portrait">{{if av.face}}<img class="face" src="{{_miao_path}}{{av.face}}">{{else if a.icon}}<img class="face" src="{{a.icon}}">{{/if}}
 {{if a.element && elemIcon(a.element)}}<img class="elem" src="{{_miao_path}}{{elemIcon(a.element)}}">{{/if}}<b>{{av.cons!=null ? av.cons : (a.rank==null?'—':a.rank)}}魂</b></div>
 <h4>{{av.name || a.name || av.abbr || a.abbr}}</h4><div class="level">Lv.{{av.level || a.level || '—'}} <span class="s{{av.star || a.rarity || 5}}">{{av.star || a.rarity || 5}}★</span></div>
-<div class="gear">{{if !mysFailed}}{{if av.weapon && av.weapon.img}}<img src="{{_miao_path}}{{av.weapon.img}}">{{/if}}{{if av.artisSet && av.artisSet.imgs}}{{each av.artisSet.imgs image}}<img src="{{_miao_path}}{{image}}">{{/each}}{{/if}}{{/if}}</div></div>{{/each}}</div>
+<div class="gear">{{if !mysFailed}}{{if av.weapon && av.weapon.img}}<img src="{{_miao_path}}{{av.weapon.img}}">{{/if}}{{if av.artisSet && av.artisSet.imgs}}{{each av.artisSet.imgs image}}<img src="{{_miao_path}}{{image}}">{{/each}}{{/if}}{{if av.equipmentMissing}}<span class="gear-missing">装备资料未获取</span>{{/if}}{{/if}}</div></div>{{/each}}</div>
 {{if t.buff}}<div class="buff">{{if t.buff.icon}}<img src="{{t.buff.icon}}">{{/if}}<div><b>{{t.buff.name}}</b><p>{{t.buff.desc}}</p></div></div>{{/if}}</article>{{/each}}</div></section>{{/each}}
 <footer><b>✦　小火花 · 星铁战绩</b><div class="rail"></div><span>装备取自角色面板或缓存，可能与通关时不同。</span><div class="rail"></div><span>米游社战报</span><div class="barcode"></div></footer></main></body></html>
