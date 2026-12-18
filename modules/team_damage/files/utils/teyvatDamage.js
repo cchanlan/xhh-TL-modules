@@ -711,6 +711,190 @@ export function profileToRoleData(profile, uid) {
   return data
 }
 
+
+/* ───────────── FanSky_Qs 兼容口径（服务端对数值写法很敏感，xhh 口径会被拒） ───────────── */
+
+/** parseInt 截断，和 FanSky_Qs 的 Format.int 一致 */
+const fanInt = (v) => parseInt(v)
+/** 千分位；hp 用 0 位、攻防/精通用 1 位 */
+const fanComma = (v, fix = 0) => {
+  const n = parseFloat((num(v) * 1).toFixed(fix))
+  let [integer, decimal] = String(n).split('.')
+  integer = integer.replace(/\d(?=(\d{3})+$)/g, '$&,')
+  return `${integer}${fix > 0 ? '.' + (decimal || '0'.repeat(fix)) : ''}`
+}
+/** miao 的百分比本来就是百分数，别再 ×100；保留 1 位 */
+const fanPct = (v) => `${(num(v) * 1).toFixed(1)}%`
+
+/**
+ * 和 profileToRoleData 同一份面板，但数值写法照 FanSky_Qs：
+ * 生命/攻防/精通带千分位并截断、百分比固定 1 位、词条用同款短名。
+ * 服务端会按原始字符串长度/格式校验，写成 xhh 的纯数字时会回「暂不支持该队伍伤害计算」。
+ */
+export function profileToRoleDataFanSky(profile, uid) {
+  const a = profile.attr || {}
+  const base = profile.base || {}
+  const attr = {}
+  for (const key of ['hp', 'def', 'atk', 'mastery']) {
+    const d = key === 'hp' ? 0 : 1
+    attr[key] = fanComma(a[key], d)
+    attr[`${key}Base`] = fanComma(base[key], d)
+    attr[`${key}Plus`] = fanComma(num(a[key]) - num(base[key]), d)
+  }
+  for (const key of ['cpct', 'cdmg', 'recharge', 'dmg']) {
+    const key2 = key === 'dmg' && a.phy > a.dmg ? 'phy' : key
+    attr[key] = fanPct(a[key2])
+    attr[`${key}Base`] = fanPct(base[key2])
+    attr[`${key}Plus`] = fanPct(num(a[key2]) - num(base[key2]))
+  }
+
+  const data = {
+    uid: String(uid),
+    role: profile.char?.name || profile.name,
+    role_class: profile.cons,
+    level: profile.level,
+    weapon: profile.weapon?.name || '',
+    weapon_level: profile.weapon?.level,
+    weapon_class: `精炼${profile.weapon?.affix}阶`,
+    hp: fanInt(String(attr.hp ?? '').replace(/,/g, '')),
+    base_hp: fanInt(String(attr.hpBase ?? '').replace(/,/g, '')),
+    attack: fanInt(String(attr.atk ?? '').replace(/,/g, '')),
+    base_attack: fanInt(String(attr.atkBase ?? '').replace(/,/g, '')),
+    defend: fanInt(String(attr.def ?? '').replace(/,/g, '')),
+    base_defend: fanInt(String(attr.defBase ?? '').replace(/,/g, '')),
+    element: fanInt(String(attr.mastery ?? '').replace(/,/g, '')),
+    crit: attr.cpct,
+    crit_dmg: attr.cdmg,
+    heal: fanPct(a.heal),
+    recharge: attr.recharge,
+    ability1: profile.talent?.a?.level,
+    ability2: profile.talent?.e?.level,
+    ability3: profile.talent?.q?.level,
+  }
+
+  for (const [field, key] of Object.entries(DMG_FIELDS)) {
+    data[field] = profile.elem === key ? fanPct(a.dmg) : fanPct(0)
+  }
+  data.physical_dmg = fanPct(a.phy)
+
+  const artisMark = safeArtisMark(profile)
+  data.artifacts = Object.entries(artisMark.sets || {})
+    .map(([name, cnt]) => `${name}${cnt}`)
+    .join('+')
+
+  const detail = []
+  let idx = 0
+  const artis = profile.artis?.artis || {}
+  for (const key of Object.keys(artis)) {
+    const arti = artis[key]
+    if (!arti) continue
+    const mark = artisMark.artis?.[key] || {}
+    const item = {
+      artifacts_name: arti.name || '',
+      artifacts_type: ARTI_POS[idx] || '',
+      level: arti.level,
+      maintips: ATTR_CN[arti.main?.key] || '',
+      mainvalue: String(mark.main?.value ?? '').replace(/,/g, ''),
+    }
+    let t = 0
+    for (const attKey of Object.keys(arti.attrs || {})) {
+      t++
+      const sub = arti.attrs[attKey] || {}
+      item[`tips${t}`] = `${ATTR_CN[sub.key] || ''}+${String(mark.attrs?.[attKey]?.value ?? '').replace(/,/g, '')}`
+    }
+    detail.push(item)
+    idx++
+  }
+  data.artifacts_detail = detail
+  return data
+}
+
+/**
+ * 宽松请求：只要 code 200 + result 就返回，不把 zdl_result 缺失当失败。
+ * 用来拿 custom 技能表，给自动补轴用。
+ */
+export async function requestTeamDamageLoose(body, timeout = 20000) {
+  let text = ''
+  try {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeout)
+    const res = await fetch(TEAM_API, {
+      method: 'POST',
+      headers: TEYVAT_HEADERS,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+    clearTimeout(timer)
+    text = await res.text()
+  } catch (err) {
+    return { ok: false, msg: '提瓦特小助手请求失败，请稍后重试' }
+  }
+  if (!text.trim()) return { ok: false, empty: true, msg: '小助手拒绝了这套手法（可能某个动作该角色用不了）' }
+  let json
+  try {
+    json = JSON.parse(text)
+  } catch (_) {
+    return { ok: false, msg: '提瓦特小助手返回异常，请稍后重试' }
+  }
+  if (json.code !== 200 || !json.result) {
+    return { ok: false, msg: json.info || json.tips || '提瓦特小助手接口返回错误' }
+  }
+  return { ok: true, result: json.result }
+}
+
+/**
+ * 小助手没给推荐轴时自动组轴，按服务端实际能吃的顺序返回多个候选：
+ *   1. 先全队 E，再全队 Q（实测这个顺序最稳）
+ *   2. 全队只放 E
+ *   3. 每人 E、Q 交替（部分队伍会判非法，放最后）
+ * 只保留至少 2 个动作、且角色真正声明过的技能。
+ */
+export function buildAutoCombos(result, count = 4) {
+  const customs = Array.isArray(result?.custom) ? result.custom : []
+  const n = Math.min(count, 4)
+  const list = Array.from({ length: n }, (_, i) => {
+    const entry = customs.find((c) => Number(c.role_no) === i + 1) || {}
+    const codes = (entry.skill || []).map((s) => s.skill_code)
+    return {
+      no: i + 1,
+      e: codes.find((c) => /^(e|e1|e2)$/.test(c)) || '',
+      q: codes.find((c) => /^q$/.test(c)) || '',
+    }
+  })
+  const build = (picks) => {
+    const combo = []
+    for (const pick of picks) {
+      for (const item of list) {
+        const code = pick(item)
+        if (code) combo.push(item.no, code)
+      }
+    }
+    return combo
+  }
+  const grouped = build([(r) => r.e, (r) => r.q])
+  const eOnly = build([(r) => r.e])
+  const perRole = (() => {
+    const combo = []
+    for (const item of list) {
+      if (item.e) combo.push(item.no, item.e)
+      if (item.q) combo.push(item.no, item.q)
+    }
+    return combo
+  })()
+  const real = (combo) => combo.filter((v) => typeof v === 'string').length
+  const out = []
+  for (const combo of [grouped, eOnly, perRole]) {
+    if (real(combo) < 2) continue
+    const key = JSON.stringify(combo)
+    if (out.some((item) => JSON.stringify(item) === key)) continue
+    out.push(combo)
+  }
+  // custom 缺失时给个最基础的兜底
+  if (!out.length && n >= 2) out.push(list.flatMap((item) => [item.no, 'e']))
+  return out
+}
+
+
 /** getArtisMark() 偶尔会因面板数据缺字段抛错，兜一下 */
 function safeArtisMark(profile) {
   try {

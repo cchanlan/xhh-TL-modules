@@ -28,9 +28,12 @@ import {
   expandActionCodes,
   parseCombo,
   parseLoadoutMods,
+  buildAutoCombos,
   profileToPanel,
   profileToRoleData,
+  profileToRoleDataFanSky,
   requestTeamDamage,
+  requestTeamDamageLoose,
   teyvatServer,
 } from '../utils/teyvatDamage.js'
 
@@ -428,7 +431,7 @@ const HELP_DATA = {
   notes: [
     '面板取 <b>miao-plugin 的角色面板缓存</b>，队里每个人都要先 <b>#更新面板</b>，缺谁会告诉你缺谁',
     '伤害由<b>提瓦特小助手</b>服务端计算，插件只负责组装面板、翻译手法与出图',
-    '小助手只收录了部分配队套路：功能位太多、或找不到它认得的主 C 时会回「暂不支持该队伍」——<b>不是角色没认出来</b>，换个输出位即可',
+    '小助手只收录了部分配队套路：功能位太多、或找不到它认得的主 C 时会回「暂不支持该队伍」。插件会自动换用兼容口径、推荐轴或默认轴兜底，<b>不需要换输出位</b>；想要准确数值，补一段自定义手法即可',
     '想让 FanSky_Qs 的同名指令出图，把配置里的 team_damage 关掉即可',
   ],
 }
@@ -576,6 +579,7 @@ export class teamDamage extends plugin {
     // 取面板
     const player = Player.create(String(uid))
     const roleData = []
+    const roleDataFan = []
     const panels = {}
     const modLabels = {}
     const missing = []
@@ -587,9 +591,12 @@ export class teamDamage extends plugin {
         continue
       }
       const item = profileToRoleData(profile, uid)
+      const itemFan = profileToRoleDataFanSky(profile, uid)
       const panel = profileToPanel(profile)
       const { labels, warns: modWarns } = applyLoadoutMods(item, panel, member.mods, profile)
+      applyLoadoutMods(itemFan, panel, member.mods, profile)
       roleData.push(item)
+      roleDataFan.push(itemFan)
       panels[member.char.name] = panel
       if (labels.length) modLabels[member.char.name] = labels
       warns.push(...modWarns)
@@ -623,22 +630,71 @@ export class teamDamage extends plugin {
       custom = parsed.combo
     }
 
-    const requestBody = { uid: String(uid), server: teyvatServer(uid), role_data: roleData }
-    if (custom?.length) requestBody.custom_combo = custom
+    const server = teyvatServer(uid)
+    const timeout = (config().team_damage_timeout ?? 20) * 1000
+    const teamNames = team.map((t) => t.name).join('|')
+    const withCustom = (roleData) => {
+      const body = { uid: String(uid), server, role_data: roleData }
+      if (custom?.length) body.custom_combo = custom
+      return body
+    }
 
     logger.info(
-      `[xhh][teamDamage] UID${uid} ${team.map((t) => t.name).join('|')}${
+      `[xhh][teamDamage] UID${uid} ${teamNames}${
         custom ? ` 手法:${custom.map((c) => (Array.isArray(c) ? `等${c[1]}s` : c)).join(' ')}` : ''
       }`,
     )
 
-    const res = await requestTeamDamage(requestBody, (config().team_damage_timeout ?? 20) * 1000)
+    // 服务端对 role_data 的数值写法很敏感：xhh 口径（纯数字）会被部分队伍整队判「暂不支持」，
+    // FanSky 口径（千分位 + 截断 + 百分比 1 位）能过。失败就换口径重发，最后才退到推荐轴/自动轴，
+    // 保证「只要面板在、任何配队都能出图」。
+    let res = await requestTeamDamage(withCustom(roleData), timeout)
+    let usedCompat = false
+    let autoNote = ''
+
     if (!res.ok) {
-      // 「暂不支持该队伍」是小助手自己的配队库没收录这套，跟角色认不认识无关
+      const second = await requestTeamDamage(withCustom(roleDataFan), timeout)
+      if (second.ok) {
+        res = second
+        usedCompat = true
+      }
+    }
+
+    if (!res.ok) {
+      // 口径都过不了：让服务端给推荐轴（不带自定义手法），顺便拿 custom 技能表
+      const third = await requestTeamDamageLoose(
+        { uid: String(uid), server, role_data: roleDataFan },
+        timeout,
+      )
+      if (third.ok && third.result?.zdl_result) {
+        res = { ok: true, result: third.result }
+        usedCompat = true
+        autoNote = custom?.length
+          ? '自定义手法被小助手判为非法动作，已改用小助手推荐轴出图'
+          : ''
+      } else if (third.ok) {
+        for (const combo of buildAutoCombos(third.result, roleDataFan.length)) {
+          const retry = await requestTeamDamage(
+            { uid: String(uid), server, role_data: roleDataFan, custom_combo: combo },
+            timeout,
+          )
+          if (retry.ok) {
+            res = retry
+            usedCompat = true
+            autoNote = '小助手没收录这套队的轴，已自动套用默认轴出图；想要准确数值请补一段自定义手法'
+            break
+          }
+        }
+        if (!res.ok && third.result?.zdl_result) res = { ok: true, result: third.result }
+      }
+      if (!res.ok && third.msg) res = { ok: false, msg: third.msg }
+    }
+
+    if (!res.ok) {
       if (/暂不支持该队伍/.test(res.msg || '')) {
         await e.reply(
-          `小助手算不了这套队：${team.map((t) => t.name).join('|')}\n` +
-            '把其中一位换成明确的输出位再试试~',
+          `小助手算不了这套队：${teamNames}\n` +
+            '这套面板连兼容口径都被拒了，先确认这几位都用 #更新面板 拉到最新面板再试~',
           true,
         )
         return true
@@ -646,6 +702,16 @@ export class teamDamage extends plugin {
       await e.reply(res.msg, quoteEnabled())
       return true
     }
+    if (!res.result?.zdl_result) {
+      await e.reply(
+        `小助手算不了这套队：${teamNames}\n` +
+          '这套面板连推荐轴都没算出来，先确认这几位都用 #更新面板 拉到最新面板再试~',
+        quoteEnabled(),
+      )
+      return true
+    }
+    if (autoNote) await e.reply(autoNote)
+    else if (usedCompat) await e.reply('小助手原始口径拒了这套配队，已切兼容口径重算~')
 
     // 出图
     const view = buildView(res.result, panels, modLabels)
