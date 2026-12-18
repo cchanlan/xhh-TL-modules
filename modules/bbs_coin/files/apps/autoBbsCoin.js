@@ -2,7 +2,8 @@ import { taskIsCurrent } from '../utils/taskLifecycle.js'
 import { subscriptionRoute, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
 /** 米游币全量自动任务：主人 #开启全部米游币签到 / #关闭全部米游币签到。
  * 每天默认02:00读取全部存活账号；移除旧个人自动订阅。
- * #米游币签到 / #米游币任务、#米游币余额 / #米币余额 仍为个人手动操作。
+ * #米游币签到 / #米游币任务：群友只处理本人账号，机器人主人处理 bot 全部账号；
+ * #米游币余额 / #米币余额 仍为个人查询。
  * #自动米游币列表 / #自动米游币状态 查看本机器人全量计划。
  */
 
@@ -15,7 +16,7 @@ import { runCoinTask, queryCoin, listBbsAccounts, listBbsOwners, FORUMS } from '
 import { createUser } from '../utils/userBind.js'
 import { signCookieFor, checkSignCookie, retrySignCookie } from '../utils/signCookieLifecycle.js'
 import { signTargetLabel, pushSignSummary } from '../utils/signPush.js'
-import { quoteEnabled } from '../utils/replyHelper.js'
+import { quoteEnabled, replyImage } from '../utils/replyHelper.js'
 import { renderTpl } from '../utils/render.js'
 import {
   config,
@@ -206,7 +207,20 @@ export class autoBbsCoin extends plugin {
   // -------- 立即执行 --------
   async runNow(e) {
     if (this._groupOnly(e) || this._disabled(e)) return true
-    return this._withLock(() => this._runNowInner(e), e)
+    return this._withLock(() => (e.isMaster ? this._runAllNowInner(e) : this._runNowInner(e)), e)
+  }
+
+  /** 主人手动全量：与定时任务共用发现、去重、刷新和汇总，只把结果回给发起人。 */
+  async _runAllNowInner(e) {
+    const route = subscriptionRoute(e)
+    await e.reply('开始全部米游币签到，正在读取 bot 保存的全部账号，请稍候…', quoteEnabled())
+    try {
+      await this.runGlobal(route, new Map(), { manual: e })
+    } catch (error) {
+      logger?.error?.('[xhh-TL][米游币] 手动全量签到失败：' + error.message)
+      await e.reply('全部米游币签到执行失败，请稍后重试；已完成的签到不会撤销', quoteEnabled())
+    }
+    return true
   }
 
   async _runNowInner(e) {
@@ -300,8 +314,9 @@ export class autoBbsCoin extends plugin {
     })
   }
 
-  async runGlobal(route, cache = new Map()) {
-    const current = () => taskIsCurrent() && config().bbs_coin_enable !== false && subscriptionMatches(loadSubs().all[route.bot], route)
+  async runGlobal(route, cache = new Map(), { manual = null } = {}) {
+    // 手动全量不依赖自动计划记录，但仍受模块开关和热重载约束。
+    const current = () => taskIsCurrent() && config().bbs_coin_enable !== false && (!!manual || subscriptionMatches(loadSubs().all[route.bot], route))
     const games = resolveGames(), start = Date.now(), accounts = new Map(), missing = new Map()
     const agg = { participants: new Set(), gained: 0, totalCoin: 0, failed: 0, pending: 0, signedAcc: 0, alreadyAcc: 0, missing: 0, readErrors: 0, rows: {} }
     for (const game of games) agg.rows[game] = { signed: 0, err: 0 }
@@ -340,10 +355,19 @@ export class autoBbsCoin extends plugin {
       this._tallyCoin(agg, result)
     }
     if (!current()) return
-    const text = '全部米游币签到完成：新签到 ' + agg.signedAcc + '，已完成 ' + agg.alreadyAcc + '，失败 ' + agg.failed + '；缺少登录凭据 ' + agg.missing + '，账号读取失败 ' + agg.readErrors + '。'
+    const text = (manual ? '全部账号米游币签到完成：新签到 ' : '全部米游币签到完成：新签到 ') + agg.signedAcc + '，已完成 ' + agg.alreadyAcc + '，失败 ' + agg.failed + '；缺少登录凭据 ' + agg.missing + '，账号读取失败 ' + agg.readErrors + '。'
     const image = await this.buildReport(agg, games, this._fmtCost(Date.now() - start)).catch(error => {
       logger?.error?.('[xhh-TL][米游币] 汇总渲染失败：' + error.name)
     })
+    if (manual) {
+      let sent = false
+      if (image) {
+        try { sent = (await replyImage(manual, image, quoteEnabled())) !== false }
+        catch (error) { logger?.warn?.('[xhh-TL][米游币] 手动汇总图回复失败：' + error.name) }
+      }
+      if (!sent || agg.readErrors) await manual.reply(text, quoteEnabled())
+      return
+    }
     await pushSignSummary({key:'bbs_coin_push_targets', route, current, image, text})
   }
 

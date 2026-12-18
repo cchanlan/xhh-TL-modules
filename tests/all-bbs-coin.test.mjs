@@ -29,7 +29,23 @@ test('其他属主提供同账号有效凭据时不重复算缺失',async t=>{co
 test('已解绑空账号不能复活旧记录，读取异常单独计数',async t=>{const h=harness(t,{createUser:async q=>{if(q==='duplicate')throw new Error('read');return {mysUsers:{}}},listBbsAccounts:async()=>[]});await h.app.on(h.e);await h.app.runAll();assert.equal(h.calls.length,0);assert.equal(h.reports[0].agg.readErrors,1);assert.equal(h.reports[0].agg.missing,0)})
 test('中途关闭或模块失效停止后续请求及群回报',async t=>{const h=harness(t);await h.app.on(h.e);h.ctx.listBbsAccounts=async()=>{await h.app.off(h.e);return [{stuid:'11',cookie:'fixture',alts:[]}]};await h.app.runAll();assert.equal(h.calls.length,0);assert.equal(h.reports.length,0)})
 test('与游戏共用互斥队列：定时等待、手动拒绝重入、完成释放',async t=>{const h=harness(t);let release;const gameSource=fs.readFileSync(path.join(root,'modules/auto_sign/files/apps/autoSign.js'),'utf8');vm.runInContext('(function(){'+strip(gameSource)+';globalThis.gameApp=new autoSign();})()',h.ctx);const first=h.ctx.gameApp._withLock(()=>new Promise(r=>{release=r}),h.e);assert.equal(vm.runInContext('running.has(pluginDir)',h.ctx),true);await h.app.runNow(h.e);assert.match(h.replies.at(-1),/正在执行/);let ran=false;const next=h.app._withLock(async()=>{ran=true});assert.equal(ran,false);release();await first;await next;assert.equal(ran,true)})
-test('个人手动签到与余额保持可用且不创建自动计划',async t=>{const h=harness(t);await h.app.runNow(h.e);await h.app.balance(h.e);assert.equal(h.calls.length,1);assert.equal(fs.existsSync(h.file),false);assert.match(h.replies.at(-1),/米游币余额/)})
+test('群友手动签到只处理本人且不创建自动计划，余额仍查本人',async t=>{
+ const h=harness(t),friend={...h.e,user_id:'friend',isMaster:false}
+ const seen=[];h.ctx.createUser=async qq=>{seen.push(qq);return {mysUsers:{11:{ck:'account_id=11;cookie_token=test-only'}}}}
+ await h.app.runNow(friend);await h.app.balance(friend)
+ assert.deepEqual(seen,['friend','friend']);assert.equal(h.calls.length,1);assert.equal(h.calls[0].a.ownerQq,undefined)
+ assert.equal(fs.existsSync(h.file),false);assert.match(h.replies.at(-1),/米游币余额/)
+})
+test('机器人主人手动签到读取 bot 全部账号，只回发起人且不推送白名单',async t=>{
+ const h=harness(t),pushes=[]
+ h.ctx.pushSignSummary=async info=>pushes.push(info)
+ h.ctx.listBbsAccounts=async(q,e)=>[{stuid:q==='owner'?'11':'22',cookie:'stoken='+q,alts:[]}]
+ h.ctx.createUser=async qq=>({mysUsers:{[qq==='owner'?'11':'22']:{ck:'account_id='+(qq==='owner'?'11':'22')+';cookie_token=test-only'}}})
+ await h.app.runNow(h.e)
+ assert.equal(h.calls.length,2);assert.deepEqual(h.calls.map(x=>x.e.user_id),['owner','duplicate'])
+ assert.equal(pushes.length,0);assert.equal(h.reports.length,1);assert.ok(h.replies.includes('image'))
+ assert.equal(fs.existsSync(h.file),false)
+})
 test('汇总渲染失败发送文字，包含缺凭据和读取错误',async t=>{const h=harness(t,{listBbsAccounts:async()=>[]});h.app.buildReport=async()=>false;await h.app.on(h.e);await h.app.runAll();assert.match(h.replies.at(-1),/失败 1.*缺少登录凭据 1/)})
 function ownerHarness(t,extra={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'coin-owners-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
@@ -39,9 +55,9 @@ test('属主遍历覆盖绑定库、stoken目录和GsData并去重',async t=>{co
 test('属主库不可读必须报错，不能当成全部成功',async t=>{const h=ownerHarness(t,{withReadonlyDb:async()=>null});const db=path.join(h.dir,'data/db/data.db');fs.mkdirSync(path.dirname(db),{recursive:true});fs.writeFileSync(db,'');await assert.rejects(h.ctx.list,/无法读取/)})
 
 test('只有stoken没有CK的账号不参与米游币任务且不计失败',async t=>{const h=harness(t,{createUser:async()=>({mysUsers:{11:{ck:'',stoken:'root'}}})});await h.app.on(h.e);await h.app.runAll();assert.equal(h.calls.length,0);assert.equal(h.reports[0].agg.failed,0);assert.equal(h.reports[0].agg.missing,0);assert.equal(h.reports[0].agg.participants.size,0)})
-test('个人米游币签到同样跳过没有CK的账号',async t=>{const h=harness(t,{createUser:async()=>({mysUsers:{11:{ck:''}}})});await h.app.runNow(h.e);assert.equal(h.calls.length,0);assert.match(h.replies.at(-1),/没有可用/)})
-test('米游币CK校验确认已清理后不发社区签到',async t=>{const h=harness(t,{checkSignCookie:async()=>({ok:false,res:{_xhhCkDeleted:true}})});await h.app.runNow(h.e);assert.equal(h.calls.length,0);assert.match(h.replies.at(-1),/已移除 CK/)})
-test('社区权限不足不进入失效CK清理',async t=>{const h=harness(t,{runCoinTask:async()=>({code:'expired',authState:'scope',msg:'当前 stoken 不支持米游币',stuid:'11',rows:[]}),retrySignCookie:async()=>assert.fail()});await h.app.runNow(h.e);assert.match(h.replies.at(-1),/不支持米游币/)})
+test('个人米游币签到同样跳过没有CK的账号',async t=>{const h=harness(t,{createUser:async()=>({mysUsers:{11:{ck:''}}})});await h.app.runNow({...h.e,isMaster:false});assert.equal(h.calls.length,0);assert.match(h.replies.at(-1),/没有可用/)})
+test('米游币CK校验确认已清理后不发社区签到',async t=>{const h=harness(t,{checkSignCookie:async()=>({ok:false,res:{_xhhCkDeleted:true}})});await h.app.runNow({...h.e,isMaster:false});assert.equal(h.calls.length,0);assert.match(h.replies.at(-1),/已移除 CK/)})
+test('社区权限不足不进入失效CK清理',async t=>{const h=harness(t,{runCoinTask:async()=>({code:'expired',authState:'scope',msg:'当前 stoken 不支持米游币',stuid:'11',rows:[]}),retrySignCookie:async()=>assert.fail()});await h.app.runNow({...h.e,isMaster:false});assert.match(h.replies.at(-1),/不支持米游币/)})
 
 test('轮到账号时CK已移除仅跳过该账号，继续处理后续账号',async t=>{const h=harness(t,{listBbsOwners:async()=>['owner'],createUser:async()=>({mysUsers:{11:{ck:'account_id=11;cookie_token=a;'},22:{ck:'account_id=22;cookie_token=b;'}}}),listBbsAccounts:async()=>[{stuid:'11',cookie:'stoken=a',alts:[]},{stuid:'22',cookie:'stoken=b',alts:[]}]});const done=[];h.app.runAccounts=async accounts=>{done.push(accounts[0].stuid);return accounts[0].stuid==='11'?[]:[{code:'done',stuid:'22',gained:50,after:100,rows:[]}]};await h.app.on(h.e);await h.app.runAll();assert.equal(done.join(','),'11,22');assert.equal(h.reports.length,1);assert.equal(h.reports[0].agg.alreadyAcc,1)})
 
