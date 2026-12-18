@@ -1,3 +1,4 @@
+import { qqbotCommandText } from '../utils/qqbotImage.js'
 import { replyImage } from '../utils/replyHelper.js'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -58,7 +59,7 @@ export class gsWiki extends plugin {
     return true
   }
   async query(e) {
-    const command = parseWikiCommand(e.msg, loader?.priority)
+    const command = parseWikiCommand(qqbotCommandText(e), loader?.priority)
     if (!command) return false
     return withWikiCache(() => this.lookup(e, command))
   }

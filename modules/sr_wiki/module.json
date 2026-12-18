@@ -17,6 +17,6 @@
     "resources/sr_wiki/sr_wiki.html",
     "resources/sr_wiki/index.json"
   ],
-  "minCoreVersion": "2.1.11",
+  "minCoreVersion": "2.1.12",
   "minNodeVersion": "18.17.0"
 }
