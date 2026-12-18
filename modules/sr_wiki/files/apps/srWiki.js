@@ -1,4 +1,5 @@
-import { qqbotCommandText } from '../utils/qqbotImage.js'
+import { isQQBot, qqbotCommandText } from '../utils/qqbotImage.js'
+import { wikiPriority } from '../utils/wikiDispatch.js'
 import { replyImage } from '../utils/replyHelper.js'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -55,7 +56,14 @@ export class srWiki extends plugin {
     return true
   }
   async query(e) {
-    const command = parseWikiCommand(qqbotCommandText(e), loader?.priority, qqbotCommandText(e, e.original_msg ?? e.msg))
+    const text = qqbotCommandText(e)
+    const original = qqbotCommandText(e, e.original_msg ?? e.msg)
+    const priority = wikiPriority(loader, e, text, original)
+    const command = parseWikiCommand(text, priority, original)
+    if (isQQBot(e) && !command && priority?.length && !text.endsWith('帮助')) {
+      const log = /(?:图鉴|专武)/.test(text) ? 'info' : 'debug'
+      globalThis.logger?.[log]?.('[xhh-TL][图鉴让行] sr_wiki 匹配当前会话的 genshin 规则')
+    }
     if (!command || e.wikiMode) return false
     return withWikiCache(() => this.lookup(e, command))
   }
@@ -82,6 +90,9 @@ export class srWiki extends plugin {
       return true
     }
     if (!matches.length) {
+      if (isQQBot(e) && (command.explicit || command.query.endsWith('专武'))) {
+        globalThis.logger?.info?.('[xhh-TL][分发] sr_wiki 本地索引未命中')
+      }
       if (!command.reportMiss) return false
       await e.reply('未找到该图鉴，请发送 #星铁图鉴目录 查看分类')
       return true
@@ -90,6 +101,7 @@ export class srWiki extends plugin {
       await e.reply(['找到同名图鉴，请带分类查询：', ...matches.map(row => `${row.name}（${wikiCategory(index, row)}）→ #星铁图鉴 ${row.id}`)].join('\n'))
       return true
     }
+    if (isQQBot(e)) globalThis.logger?.info?.('[xhh-TL][分发] sr_wiki 已命中唯一词条')
     const key = `${e.self_id || ''}:${e.group_id || e.user_id}:${matches[0].id}`
     if (active.has(key)) return true
     if (active.size >= 2) { await e.reply('图鉴正在出图，请稍后再试'); return true }

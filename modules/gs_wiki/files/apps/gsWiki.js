@@ -1,4 +1,5 @@
-import { qqbotCommandText } from '../utils/qqbotImage.js'
+import { isQQBot, qqbotCommandText } from '../utils/qqbotImage.js'
+import { wikiPriority } from '../utils/wikiDispatch.js'
 import { replyImage } from '../utils/replyHelper.js'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -59,7 +60,18 @@ export class gsWiki extends plugin {
     return true
   }
   async query(e) {
-    const command = parseWikiCommand(qqbotCommandText(e), loader?.priority)
+    const text = qqbotCommandText(e)
+    if (isQQBot(e) && /^#+(?:原神版本|星铁版本|鸣潮兑换码?|原神图鉴|星铁图鉴)帮助$/.test(text.trim())) {
+      const registered = loader?.priority?.some(item => item.plugin?.name === '[小火花]帮助' && item.plugin.rule?.some(r => r.fnc === 'quickHelp'))
+      globalThis.logger?.warn?.(`[xhh-TL][分发] 官机子帮助进入图鉴，提前入口${registered ? '已注册，请检查板块开关、会话过滤和指令前缀' : '未检测到，请核对实际加载的核心'}`)
+      return false
+    }
+    const priority = wikiPriority(loader, e, text)
+    const command = parseWikiCommand(text, priority)
+    if (isQQBot(e) && !command && priority?.length && !text.endsWith('帮助')) {
+      const log = /(?:图鉴|专武)/.test(text) ? 'info' : 'debug'
+      globalThis.logger?.[log]?.('[xhh-TL][图鉴让行] gs_wiki 匹配当前会话的 genshin 规则')
+    }
     if (!command) return false
     return withWikiCache(() => this.lookup(e, command))
   }
@@ -88,6 +100,9 @@ export class gsWiki extends plugin {
     if (matches.some(entry => entry.categories.includes('25'))) return false
     matches = matches.filter(entry => !entry.categories.includes('25'))
     if (!matches.length) {
+      if (isQQBot(e) && (command.explicit || command.query.endsWith('专武'))) {
+        globalThis.logger?.info?.('[xhh-TL][分发] gs_wiki 本地索引未命中')
+      }
       if (!command.reportMiss) return false
       await e.reply('未找到该图鉴，请发送 #原神图鉴目录 查看分类')
       return true
@@ -96,6 +111,7 @@ export class gsWiki extends plugin {
       await e.reply(['找到同名图鉴，请带分类查询：', ...matches.map(row => `${row.name}（${wikiCategory(index, row)}）→ #原神图鉴 ${row.id}`)].join('\n'))
       return true
     }
+    if (isQQBot(e)) globalThis.logger?.info?.('[xhh-TL][分发] gs_wiki 已命中唯一词条')
     const key = `${e.self_id || ''}:${e.group_id || e.user_id}:${matches[0].id}`
     if (active.has(key)) return true
     if (active.size >= 2) { await e.reply('图鉴正在出图，请稍后再试'); return true }
