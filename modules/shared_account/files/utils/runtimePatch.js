@@ -1,3 +1,4 @@
+import { queryMention } from './userAvatar.js'
 /**
  * Runtime 补丁：在无 genshin（或 Runtime.getMysInfo 不可用）时，
  * 让 miao-plugin 的 MysApi.init / getData 仍可工作。
@@ -56,14 +57,8 @@ function detectGame(e, optionGame) {
  * 解析目标 QQ（@ 优先）
  */
 function resolveTargetQq(e) {
-  if (e?.at && String(e.at) !== String(e.self_id || e.bot?.uin || '')) {
-    return String(e.at)
-  }
-  for (const msg of e?.message || []) {
-    if (msg.type === 'at' && String(msg.qq) !== String(e.self_id || e.bot?.uin || '')) {
-      return String(msg.qq)
-    }
-  }
+  const target = queryMention(e)
+  if (target) return target
   return String(e.user_id)
 }
 
@@ -345,6 +340,8 @@ async function patchMysApiCheckCk() {
  * 在调用 miao MysApi.init 前使用
  */
 export async function prepareMysContext(e, gameHint) {
+  // 部分宿主将唤醒机器人的 @ 留在 e.at，原生 MysApi 也会读取该字段。
+  if (e.at) e.at = queryMention(e) || null
   if (gameHint === 'sr') {
     e.isSr = true
     e.game = 'sr'

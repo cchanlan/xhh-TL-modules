@@ -35,6 +35,6 @@
     "resources/role_combat/elements/anemo.png",
     "resources/role_combat/elements/geo.png"
   ],
-  "minCoreVersion": "2.1.0",
+  "minCoreVersion": "2.1.13",
   "minNodeVersion": "18.17.0"
 }

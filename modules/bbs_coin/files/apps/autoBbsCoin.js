@@ -420,10 +420,6 @@ export class autoBbsCoin extends plugin {
     if (agg.missing) note += (note ? '；' : '') + agg.missing + ' 个账号缺少米游币登录凭据，请本人扫码登录'
     if (agg.readErrors) note += (note ? '；' : '') + agg.readErrors + ' 项账号读取失败，请稍后重试'
 
-    const headerIcons = [...agg.participants]
-      .slice(0, 6)
-      .map((qq) => `https://q1.qlogo.cn/g?b=qq&s=640&nk=${qq}.jpg`)
-
     const image = await this.renderSummary({
       rows,
       gained: agg.gained,
@@ -431,7 +427,6 @@ export class autoBbsCoin extends plugin {
       failed: agg.failed,
       note,
       totalCost,
-      headerIcons,
       signedAcc: agg.signedAcc,
       alreadyAcc: agg.alreadyAcc,
     })
@@ -450,7 +445,7 @@ export class autoBbsCoin extends plugin {
 
   /** 组装 renderData 并出图；定时场景借 Runtime 拿 render 能力 */
   async renderSummary({
-    rows, gained, totalCoin, failed, note, totalCost, headerIcons, signedAcc = 0, alreadyAcc = 0,
+    rows, gained, totalCoin, failed, note, totalCost, signedAcc = 0, alreadyAcc = 0,
   }) {
     const cfg = config()
     // 主题优先级：米游币 → 自动签到 → 角色持有率 → 全部深渊 → 浅色
@@ -474,7 +469,6 @@ export class autoBbsCoin extends plugin {
       mysLogo,
       mysMascot,
       fontUrl,
-      headerIcons,
       gained,
       totalCoin,
       failed,

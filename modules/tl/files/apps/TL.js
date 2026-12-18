@@ -1,3 +1,5 @@
+import { eventBot } from '../utils/qqbotImage.js';
+import { queryMention } from '../utils/userAvatar.js';
 import fs from 'fs';
 import fetch from 'node-fetch';
 import moment from 'moment';
@@ -81,11 +83,7 @@ export class TL extends StaminaService {
     logger.info('[xhh-TL][note_] Tl配置为true，继续处理');
 
     // 检测 @ 提及，支持查询他人体力（排除 @bot 自身）
-    let targetQq = null;
-    const selfId = e.self_id || (e.bot || Bot)?.uin;
-    for (const msg of e.message || []) {
-      if (msg.type === 'at' && String(msg.qq) !== String(selfId)) { targetQq = msg.qq; break; }
-    }
+    const targetQq = queryMention(e) || null;
 
     let hasAllData = false;
     const rawMsg = (e.msg || '').replace(/^(#|\\*|%)*/, '');
@@ -210,7 +208,8 @@ export class TL extends StaminaService {
 
     // 查询他人时获取目标信息
     let displayQq = e.user_id;
-    let displayName = e.sender.card && (e.sender.card.length < 11) ? e.sender.card : e.sender.nickname && (e.sender.nickname.length < 11) ? e.sender.nickname : e.user_id;
+    const sender = e.sender || {};
+    let displayName = sender.card && sender.card.length < 11 ? sender.card : sender.nickname && sender.nickname.length < 11 ? sender.nickname : e.user_id;
     if (targetQq) {
       displayQq = targetQq;
       displayName = String(targetQq);
@@ -224,7 +223,7 @@ export class TL extends StaminaService {
         } catch (_) {}
         // 2) 没拿到就走API: getGroupMemberInfo 或 sendApi(NapCat)
         if (displayName === String(targetQq)) {
-          const bot = e.bot || Bot;
+          const bot = eventBot(e);
           try {
             let info = null;
             if (bot.getGroupMemberInfo) {

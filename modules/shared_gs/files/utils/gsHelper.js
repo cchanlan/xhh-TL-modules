@@ -1,3 +1,5 @@
+import { queryMention } from './userAvatar.js'
+import { eventBot } from './qqbotImage.js'
 /**
  * 原神「深渊系」功能（全部深渊 / 深渊配队 / 危战配队 / 角色持有率）的共享辅助函数。
  * 这些函数原先在各 app 里逐字重复，抽到这里统一维护。
@@ -15,12 +17,7 @@ const miaoRes = path.join(pluginDir, '..', 'miao-plugin', 'resources')
 
 /** 解析被 @ 的 QQ（排除 bot 自身） */
 export function resolveTargetQq(e) {
-  const selfId = String(e.self_id || e.bot?.uin || (typeof Bot !== 'undefined' ? Bot.uin : '') || '')
-  if (e?.at && String(e.at) !== selfId) return String(e.at)
-  for (const msg of e?.message || []) {
-    if (msg?.type === 'at' && String(msg.qq) !== selfId) return String(msg.qq)
-  }
-  return ''
+  return queryMention(e)
 }
 
 /** 取群昵称 / 名片 */
@@ -32,10 +29,10 @@ export async function resolveDisplayName(e, qq) {
   let name = ''
   try {
     if (e.isGroup || e.group) {
-      const member = e.group?.pickMember?.(id) || e.group?.pickMember?.(Number(id))
+      const member = await e.group?.pickMember?.(id) || await eventBot(e)?.pickMember?.(e.group_id, id)
       if (member?.card || member?.nickname) name = member.card || member.nickname
       if (!name) {
-        const bot = e.bot || (typeof Bot !== 'undefined' ? Bot : null)
+        const bot = eventBot(e)
         let info = null
         if (bot?.getGroupMemberInfo) {
           info = await bot.getGroupMemberInfo(String(e.group_id), id)

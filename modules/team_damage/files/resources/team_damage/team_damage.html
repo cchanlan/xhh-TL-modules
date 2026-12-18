@@ -6,7 +6,7 @@
 {{if bgImage}}<div class="scene" style="background-image:url('{{bgImage}}')"></div>{{/if}}
 {{include tplFile.replace(/[^/\\]+[/\\][^/\\]+$/, 'folio/sky.html')}}
 <header><svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2"><circle cx="28" cy="28" r="20" stroke-dasharray="26 5.416" transform="rotate(8 28 28)"/><path fill="currentColor" stroke="none" d="M28 0l5 18 10-5-5 10 18 5-18 5 5 10-10-5-5 18-5-18-10 5 5-10L0 28l18-5-5-10 10 5Z"/><path fill="#ffefbc" stroke="none" d="M28 12l4 12 12 4-12 4-4 12-4-12-12-4 12-4Z"/></svg><div><div class="wordmark">提瓦特战术手册</div><div class="en">TEYVAT TACTICS</div></div><div class="period">原神 <svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg><b>{{page==='detail'?'逐击记录':custom?'自定义手法':'推荐手法'}}</b></div></header>
-<div class="top"><div><h1>{{page==='detail'?'伤害明细':'队伍伤害'}}</h1><div class="kicker">{{avatars.map(function(a){return a.name}).join(' · ')}}</div></div><div class="account"><img src="https://q1.qlogo.cn/g?b=qq&amp;s=640&amp;nk={{qq}}" alt=""><div><b>{{qqname}}</b><div class="uid">UID {{uid || '未绑定'}}</div></div></div></div>
+<div class="top"><div><h1>{{page==='detail'?'伤害明细':'队伍伤害'}}</h1><div class="kicker">{{avatars.map(function(a){return a.name}).join(' · ')}}</div></div><div class="account"><img src="{{userAvatar}}" alt=""><div><b>{{qqname}}</b><div class="uid">UID {{uid || '未绑定'}}</div></div></div></div>
 <div class="metrics">{{each metrics metric i}}<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
 {{if i===0}}<path d="M5 34h30M8 28V18h5v10m5 0V11h5v17m5 0V5h5v23"/>
 {{else if i===1}}<path d="M6 34L15 25M10 18l12 12M13 21L29 5l6-1-1 7-16 16M29 10L16 24"/>

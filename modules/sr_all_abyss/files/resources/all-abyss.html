@@ -7,7 +7,7 @@
 
 
 <header><div class="express">
-<svg viewBox="0 0 60 36" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 13h10m-7 6h7m-4 6h5m3 0V8h24l14 13v4zM22 8v17m6-12h10l6 6H28zM2 30h52"/><path fill="currentColor" stroke="none" d="M51 0l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg><div><b>星穹列车</b><small>ASTRAL EXPRESS</small></div></div><h1>星铁全部深渊</h1><div class="date">{{type===2?'上期':'本期'}} · 获取 {{generatedAt}}</div><div class="rail"></div><div class="account"><img src="https://q1.qlogo.cn/g?b=qq&amp;s=640&amp;nk={{qq}}"><div><b>{{qqname || nickname}}</b><small>UID {{uid}}　·　开拓者 {{nickname}}</small></div></div></header>
+<svg viewBox="0 0 60 36" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 13h10m-7 6h7m-4 6h5m3 0V8h24l14 13v4zM22 8v17m6-12h10l6 6H28zM2 30h52"/><path fill="currentColor" stroke="none" d="M51 0l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg><div><b>星穹列车</b><small>ASTRAL EXPRESS</small></div></div><h1>星铁全部深渊</h1><div class="date">{{type===2?'上期':'本期'}} · 获取 {{generatedAt}}</div><div class="rail"></div><div class="account"><img src="{{userAvatar}}"><div><b>{{qqname || nickname}}</b><small>UID {{uid}}　·　开拓者 {{nickname}}</small></div></div></header>
 {{each sections sec i}}
 <section class="mode" id="{{sec.key}}"><div class="mode-head"><span class="index">0{{i+1}}</span><div class="title"><h2>{{sec.sub}}</h2><small>{{sec.en}}</small></div>
 <div class="summary"><b>★ {{sec.star}} 星</b>{{if sec.extraStar}}<span>+ {{sec.extraStar}} 额外星</span>{{/if}}</div>

@@ -1,3 +1,5 @@
+import { queryMention } from '../utils/userAvatar.js';
+import { eventBot } from '../utils/qqbotImage.js';
 /**
  * 全部深渊功能：混沌回忆、虚构叙事、末日幻影、异相仲裁四模式渲染
  * 使用方法：发送 *全部深渊 或 深渊总览 等指令
@@ -453,13 +455,12 @@ export async function allAbyss(e) {
       }
 
       // Keep query account aligned with @ target, without altering event sender.
-      const selfId=String(e.self_id||e.bot?.uin||'');
-      const targetQq=String(e.at||'')!==selfId&&e.at?String(e.at):(e.message||[]).find(m=>m.type==='at'&&String(m.qq)!==selfId)?.qq;
+      const targetQq=queryMention(e);
       if(targetQq)e.at=String(targetQq);
       const qq=String(targetQq||e.user_id||'');
       let qqname=qq===String(e.user_id)?(e.sender?.card||e.sender?.nickname||qq):qq;
       if(targetQq&&e.group){try{const member=e.group.pickMember?.(targetQq);qqname=member?.card||member?.nickname||qqname;}catch(_){} }
-      if(targetQq&&qqname===qq){try{const bot=e.bot||(typeof Bot!=='undefined'?Bot:null);const info=await bot?.getGroupMemberInfo?.(String(e.group_id),qq);qqname=info?.card||info?.nickname||qqname;}catch(_){} }
+      if(targetQq&&qqname===qq){try{const bot=eventBot(e);const info=await bot?.getGroupMemberInfo?.(String(e.group_id),qq);qqname=info?.card||info?.nickname||qqname;}catch(_){} }
 
       // 初始化 MysApi
       e.isSr = true;

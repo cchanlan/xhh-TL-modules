@@ -7,7 +7,7 @@
 {{if bgImage}}<div class="scene" style="background-image:url('{{bgImage}}')"></div>{{/if}}
 {{include tplFile.replace(/[^/\\]+[/\\][^/\\]+$/, 'folio/sky.html')}}
 <header><div class="brand">
-<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2"><circle cx="28" cy="28" r="20" stroke-dasharray="26 5.416" transform="rotate(8 28 28)"/><path fill="currentColor" stroke="none" d="M28 0l5 18 10-5-5 10 18 5-18 5 5 10-10-5-5 18-5-18-10 5 5-10L0 28l18-5-5-10 10 5Z"/><path fill="#ffefbc" stroke="none" d="M28 12l4 12 12 4-12 4-4 12-4-12-12-4 12-4Z"/></svg><div><div class="brandname">原神战绩手册</div><div class="en">TEYVAT ARCHIVE</div></div></div><h1>全部深渊</h1><span class="sub">{{periodText}}战报</span><div class="account"><img src="https://q1.qlogo.cn/g?b=qq&amp;s=640&amp;nk={{qq}}"><div><strong>{{qqname}}</strong><div class="uid">UID {{uid}}</div></div></div></header>
+<svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2"><circle cx="28" cy="28" r="20" stroke-dasharray="26 5.416" transform="rotate(8 28 28)"/><path fill="currentColor" stroke="none" d="M28 0l5 18 10-5-5 10 18 5-18 5 5 10-10-5-5 18-5-18-10 5 5-10L0 28l18-5-5-10 10 5Z"/><path fill="#ffefbc" stroke="none" d="M28 12l4 12 12 4-12 4-4 12-4-12-12-4 12-4Z"/></svg><div><div class="brandname">原神战绩手册</div><div class="en">TEYVAT ARCHIVE</div></div></div><h1>全部深渊</h1><span class="sub">{{periodText}}战报</span><div class="account"><img src="{{userAvatar}}"><div><strong>{{qqname}}</strong><div class="uid">UID {{uid}}</div></div></div></header>
 {{set characterTemplate = tplFile.replace('gs_all_abyss.html','char-mcard.html')}}
 <div class="columns" style="--mode-count:{{visibleCount || 1}}">
 {{if abyss.ok}}<section class="column abyss">{{set fl = abyss.ok && abyss.floors[0]}}

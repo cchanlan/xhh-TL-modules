@@ -21,6 +21,6 @@
     "resources/gs_all_abyss/gs_all_abyss.css",
     "resources/gs_all_abyss/gs_all_abyss.html"
   ],
-  "minCoreVersion": "2.1.0",
+  "minCoreVersion": "2.1.13",
   "minNodeVersion": "18.17.0"
 }

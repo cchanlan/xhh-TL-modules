@@ -22,6 +22,6 @@
     "resources/team_damage/team_damage_help.html",
     "utils/teyvatDamage.js"
   ],
-  "minCoreVersion": "2.1.0",
+  "minCoreVersion": "2.1.13",
   "minNodeVersion": "18.17.0"
 }

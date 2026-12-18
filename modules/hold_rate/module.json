@@ -20,6 +20,6 @@
     "resources/hold_rate/hold_rate.css",
     "resources/hold_rate/hold_rate.html"
   ],
-  "minCoreVersion": "2.1.0",
+  "minCoreVersion": "2.1.13",
   "minNodeVersion": "18.17.0"
 }

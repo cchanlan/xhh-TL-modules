@@ -6,7 +6,7 @@
 {{if bgImage}}<div class="scene" style="background-image:url('{{bgImage}}')"></div>{{/if}}
 {{include tplFile.replace(/[^/\\]+[/\\][^/\\]+$/, 'folio/sky.html')}}
 <header><svg viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="2"><circle cx="28" cy="28" r="20" stroke-dasharray="26 5.416" transform="rotate(8 28 28)"/><path fill="currentColor" stroke="none" d="M28 0l5 18 10-5-5 10 18 5-18 5 5 10-10-5-5 18-5-18-10 5 5-10L0 28l18-5-5-10 10 5Z"/><path fill="#ffefbc" stroke="none" d="M28 12l4 12 12 4-12 4-4 12-4-12-12-4 12-4Z"/></svg><div><div class="wordmark">幽境危战</div><div class="en">STYGIAN ONSLAUGHT</div></div><div class="period">{{version || '本期'}} <svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg><b>三关强敌</b></div></header>
-<div class="top"><div><h1>危战配队</h1><div class="kicker">各半区按出场热度{{if hasCk}}与角色练度{{/if}}排序</div></div><div class="account"><img src="https://q1.qlogo.cn/g?b=qq&amp;s=640&amp;nk={{qq}}" alt=""><div><b>{{qqname}}</b><div class="uid">UID {{uid || '未绑定'}}</div></div></div></div>
+<div class="top"><div><h1>危战配队</h1><div class="kicker">各半区按出场热度{{if hasCk}}与角色练度{{/if}}排序</div></div><div class="account"><img src="{{userAvatar}}" alt=""><div><b>{{qqname}}</b><div class="uid">UID {{uid || '未绑定'}}</div></div></div></div>
 <div class="metrics">{{each metrics metric i}}<div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">
 {{if i===0}}<path d="M20 4L37 13 20 22 3 13zM4 20l16 9 16-9M4 27l16 9 16-9"/>
 {{else if i===1}}<path d="M12 33v-4a8 8 0 0 1 16 0v4M3 31v-4a7 7 0 0 1 8-7m18 0a7 7 0 0 1 8 7v4"/><circle cx="20" cy="11" r="6.4"/><path d="M9 16a5 5 0 1 1 0-10m22 10a5 5 0 1 0 0-10"/>

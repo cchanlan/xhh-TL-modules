@@ -172,7 +172,7 @@ export class autoSign extends plugin {
 
   async runGlobal(route, cache = new Map(), manual = null, personalOwner = null) {
     const current = () => taskIsCurrent() && config().auto_sign_enable !== false && (manual || subscriptionMatches(loadSubs().all[route.bot], route))
-    const agg = { stillCurrent: current, participants: new Set(), games: {} }
+    const agg = { stillCurrent: current, games: {} }
     for (const game of GAMES) agg.games[game] = { ok: 0, already: 0, expired: 0, fail: 0 }
     const start = Date.now(), seen = new Set(), roles = new Set()
     let readErrors = 0
@@ -194,7 +194,6 @@ export class autoSign extends plugin {
           })
           if (!accounts.length) continue
           const results = await this.signUserGame(event, qq, game, null, { user, found: { accounts, errors: [] }, current, cache })
-          if (results.length) agg.participants.add(String(qq))
           for (const result of results) this._tally(agg.games[game], result.code)
         }
       } catch (error) {
@@ -392,12 +391,7 @@ export class autoSign extends plugin {
     }
     if (!rows.length) return // 该群本轮无任何可签账号
 
-    // 顶部头像：参与者 QQ 头像，最多 6 个
-    const headerIcons = [...agg.participants]
-      .slice(0, 6)
-      .map((qq) => `https://q1.qlogo.cn/g?b=qq&s=640&nk=${qq}.jpg`)
-
-    const image = await this.renderSummary({ rows, unsigned, totalCost, headerIcons })
+    const image = await this.renderSummary({ rows, unsigned, totalCost })
     if (!image) return
     try {
       const [botId,groupId]=JSON.parse(gid)
@@ -419,7 +413,7 @@ export class autoSign extends plugin {
   }
 
   /** 组装 renderData 并出图；定时场景借 Runtime 拿 render 能力 */
-  async renderSummary({ rows, unsigned, totalCost, headerIcons }) {
+  async renderSummary({ rows, unsigned, totalCost }) {
     const cfg = config()
     // 主题优先级：自动签到 → 角色持有率 → 全部深渊 → 浅色（各项可留空逐级回落）
     const themeRaw = String(
@@ -438,7 +432,6 @@ export class autoSign extends plugin {
       mysLogo,
       mysMascot,
       fontUrl,
-      headerIcons,
       totalCost,
       unsigned,
       completed: rows.reduce((sum, row) => sum + row.ok, 0),

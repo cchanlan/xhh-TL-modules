@@ -50,7 +50,7 @@ test('原神全空时不调用renderTpl只给文字',async()=>{
 })
 test('星铁全空对象不刷新角色或进入renderTpl',async()=>{
  let refreshed=0,renders=0;const replies=[],empty={all_floor_detail:[{node_1:{avatars:[]}}]},mys={uid:'fixture',checkCk:async()=>true,getChallengeChaos:async()=>empty,getChallengeStory:async()=>empty,getChallengeBoss:async()=>empty,getChallengePeak:async()=>({challenge_peak_records:[{has_challenge_record:true}]})}
- const ctx={config:()=>({}),loadMiaoModules:async()=>true,MysApi:{init:async()=>mys},Common:{},Player:{create:()=>({getAvatarIds:()=>[],refreshProfile:async()=>{refreshed++},refreshTalent:async()=>{refreshed++}})},prepareMysContext:async()=>{},ensureChallengeMethods:x=>x,processChallengeData:(...a)=>srContext.processChallengeData(...a),processPeakData:r=>srContext.processPeakData(r),buildSections:x=>srContext.buildSections(x),logger:{error(){},debug(){}},renderTpl:()=>{renders++},console}
+ const ctx={queryMention:()=>'',config:()=>({}),loadMiaoModules:async()=>true,MysApi:{init:async()=>mys},Common:{},Player:{create:()=>({getAvatarIds:()=>[],refreshProfile:async()=>{refreshed++},refreshTalent:async()=>{refreshed++}})},prepareMysContext:async()=>{},ensureChallengeMethods:x=>x,processChallengeData:(...a)=>srContext.processChallengeData(...a),processPeakData:r=>srContext.processPeakData(r),buildSections:x=>srContext.buildSections(x),logger:{error(){},debug(){}},renderTpl:()=>{renders++},console}
  vm.createContext(ctx);vm.runInContext(sr.slice(sr.indexOf('export async function allAbyss')).replace('export async function','async function')+';globalThis.run=allAbyss',ctx)
  await ctx.run({msg:'*全部深渊',user_id:'owner',sender:{},reply:async m=>replies.push(m)});assert.equal(refreshed,0);assert.equal(renders,0);assert.match(replies.at(-1),/暂无可展示/)
 })

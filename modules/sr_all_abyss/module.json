@@ -23,6 +23,6 @@
     "apps/allAbyssModule.js",
     "resources/sr_all_abyss.css"
   ],
-  "minCoreVersion": "2.1.0",
+  "minCoreVersion": "2.1.13",
   "minNodeVersion": "18.17.0"
 }
