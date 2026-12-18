@@ -17,6 +17,6 @@
     "utils/signAccounts.js",
     "utils/userBind.js"
   ],
-  "minCoreVersion": "2.1.13",
+  "minCoreVersion": "2.1.20",
   "minNodeVersion": "18.17.0"
 }

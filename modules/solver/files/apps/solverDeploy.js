@@ -17,6 +17,7 @@ import { config, pluginDir, patchUserConfig } from '../utils/pluginConfig.js'
 import { quoteEnabled } from '../utils/replyHelper.js'
 import { pm2, pm2Jlist, hasPm2, ensurePm2, pm2HasProcess, launcherInfo } from '../utils/pm2.js'
 import { guardModule } from '../utils/modules.js'
+import { isPublicSolverAddr, solverSettings, solverRequest } from '../utils/solverConfig.js'
 
 const exec = promisify(execFile)
 const SERVICE_DIR = path.join(pluginDir, 'service', 'geetest')
@@ -24,10 +25,6 @@ const PM2_NAME = 'geetest-solver'
 const PORT = 8766
 const LOCAL_BASE = `http://127.0.0.1:${PORT}`
 const LOCAL_SOLVER = `${LOCAL_BASE}/solve`
-// 插件默认带的公共过码服务（与 service/geetest 是同一套接口）。
-// #过码部署 装好本机服务后会把配置切到 LOCAL_SOLVER；用户自己填的远程地址则保持不动。
-const PUBLIC_SOLVER = 'https://geetest.lyln114514.com/solve'
-
 // 服务运行必需的文件（都在 solver 分支上）。少任何一个都跑不起来：
 // w.py 缺了生成不出 w 参数、server.py 缺了服务起不来。
 // ⚠️ 这些文件是「solver 分支跟踪、master 不跟踪」，在主工作区切分支
@@ -81,10 +78,10 @@ function patchAutoVerify() {
     const cur = String(config().auto_verify_addr || '').trim()
     const writable = !cur || isLocalSolverAddr(cur) || isPublicSolverAddr(cur)
     if (!writable) {
-      log.mark(`[xhh-TL][部署] 过码地址已指向远程服务（${cur}），不改写`)
+      log.mark('[xhh-TL][部署] 已配置其他远程过码服务，保留原配置')
       return
     }
-    patchUserConfig({ auto_verify_addr: LOCAL_SOLVER })
+    patchUserConfig({ auto_verify_addr: LOCAL_SOLVER, auto_verify_token: '', auto_verify_token_type: 'bearer', auto_verify_mode: 'cookie' })
   } catch (err) {
     log.error('[xhh-TL][部署] 写配置失败:', err?.message)
   }
@@ -107,20 +104,6 @@ function isLocalSolverAddr(addr) {
   } catch (_) {
     return false
   }
-}
-
-/** 地址是否是插件默认的公共过码服务（忽略大小写与末尾斜杠） */
-function isPublicSolverAddr(addr) {
-  const norm = (s) => {
-    try {
-      const u = new URL(String(s).trim())
-      return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}`.toLowerCase()
-    } catch (_) {
-      return ''
-    }
-  }
-  const cur = norm(addr)
-  return !!cur && cur === norm(PUBLIC_SOLVER)
 }
 
 /** 过码服务地址去掉 /solve 后的根（用来探 /health）；解析失败返回空串 */
@@ -151,7 +134,11 @@ async function run(cmd, args, opts = {}) {
 async function isServiceAlive(base = '') {
   const root = base || solverBase(config().auto_verify_addr) || LOCAL_BASE
   try {
-    const res = await fetch(`${root}/health`, { signal: AbortSignal.timeout(4000) })
+    const selected = config()
+    const settings = solverSettings(selected)
+    if (base) settings.token = '' // 显式探测本机时，不能携带远端 token
+    const request = solverRequest(settings, null, 'GET', `${root}/health`)
+    const res = await fetch(request.url, { ...request.options, signal: AbortSignal.timeout(4000) })
     return res.ok
   } catch (_) {
     return false
@@ -478,7 +465,7 @@ export class solverDeploy extends plugin {
       await e.reply('过码服务使用远程地址，验证连通中，稍等~', quoteEnabled())
       await new Promise((r) => setTimeout(r, 2000))
       const alive = await isServiceAlive()
-      log.mark(`[xhh-TL][部署] 远程模式：${alive ? '连通' : '连不上'} ${config().auto_verify_addr}`)
+      log.mark(`[xhh-TL][部署] 远程模式：${alive ? '连通' : '连不上'}`)
       await e.reply(
         alive
           ? '远程过码服务连通正常，撞码会自动处理，不用再管~'
@@ -666,11 +653,7 @@ export class solverDeploy extends plugin {
     // 默认公共地址：既不是本机部署，也不是用户自填的远程地址，单独显示
     if (isPublicSolverAddr(addr)) {
       const base = solverBase(addr)
-      let alive = false
-      try {
-        const res = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) })
-        alive = res.ok
-      } catch (_) {}
+      const alive = await isServiceAlive()
       lines.push(`过码服务：公共（${base}）`)
       lines.push(`公共服务：${alive ? '正常' : '连不上'}`)
       lines.push('插件配置：使用插件自带的公共过码服务')
@@ -684,11 +667,7 @@ export class solverDeploy extends plugin {
     if (remoteMode) {
       // 远程模式：进程不在这台机上，pm2 / 本机文件全都没意义，只探远端健康。
       const base = solverBase(addr)
-      let alive = false
-      try {
-        const res = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) })
-        alive = res.ok
-      } catch (_) {}
+      const alive = await isServiceAlive()
       lines.push(`过码服务：远程（${base}）`)
       lines.push(`远程服务：${alive ? '正常' : '连不上'}`)
       lines.push('插件配置：已指向远程服务')
@@ -713,9 +692,7 @@ export class solverDeploy extends plugin {
     // 健康检查
     let alive = false
     try {
-      const base = solverBase(addr) || LOCAL_BASE
-      const res = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) })
-      alive = res.ok
+      alive = await isServiceAlive(LOCAL_BASE)
     } catch (_) {}
     lines.push(`端口 ${PORT}：${alive ? '正常' : '连不上'}`)
 

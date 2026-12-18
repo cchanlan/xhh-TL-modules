@@ -16,6 +16,6 @@
     "apps/solverDeploy.js",
     "utils/pm2.js"
   ],
-  "minCoreVersion": "2.1.0",
+  "minCoreVersion": "2.1.20",
   "minNodeVersion": "18.17.0"
 }
