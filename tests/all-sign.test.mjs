@@ -13,12 +13,12 @@ function harness(t,extra={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'all-sign-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
  const replies=[],calls=[],reports=[],settings={};let current=true
  const user={qq:'owner',mysUsers:{11:{ck,uids:{gs:['1001']}}}}
- const ctx={signCookieFor:(u,id)=>{const a=u?.mysUsers?.[id];return a&&a.type!=='hoyolab'&&a.ck&&new RegExp('(?:account_id|ltuid)(?:_v2)?='+id+'(?:;|$)').test(a.ck)&&/cookie_token(?:_v2)?=/.test(a.ck)?a.ck:''},console,fs,path,process,AbortSignal,pluginDir:dir,config:()=>settings,logger:{error(){},warn(){},debug(){},mark(){}},setTimeout:fn=>{fn();return 0},plugin:class{constructor(o){Object.assign(this,o)}},Runtime:class{},guardModule(){},quoteEnabled:()=>false,moment:()=>({format:()=>''}),taskIsCurrent:()=>current,
+ const ctx={signTargetLabel:()=> '开启计划的群',replyImage:async(e,image)=>e.reply(image),pushSignSummary:async info=>{if(info.current()&&(!info.image||info.supplement))replies.push(info.text)},signCookieFor:(u,id)=>{const a=u?.mysUsers?.[id];return a&&a.type!=='hoyolab'&&a.ck&&new RegExp('(?:account_id|ltuid)(?:_v2)?='+id+'(?:;|$)').test(a.ck)&&/cookie_token(?:_v2)?=/.test(a.ck)?a.ck:''},console,fs,path,process,AbortSignal,pluginDir:dir,config:()=>settings,logger:{error(){},warn(){},debug(){},mark(){}},setTimeout:fn=>{fn();return 0},plugin:class{constructor(o){Object.assign(this,o)}},Runtime:class{},guardModule(){},quoteEnabled:()=>false,moment:()=>({format:()=>''}),taskIsCurrent:()=>current,
  subscriptionRoute:e=>({bot:e.self_id,group:e.group_id,user:e.user_id,account:e.user_id,revision:'r'}),subscriptionMatches:(a,b)=>JSON.stringify(a)===JSON.stringify(b),canChangeSubscription:()=>true,ownsSubscription:()=>true,
  scheduledEvent:(qq,g,r)=>({user_id:r.user||qq,originalUserId:r.account||qq,group_id:g,self_id:r.bot}),deliveryGroup:()=>({group:{sendMsg:async m=>replies.push(m)}}),
  createUser:async(q,e)=>{calls.push({q,e});return user},hasRuntimeBinding:()=>true,getServer:()=> 'cn_gf01',getSignAccounts:()=>[{uid:'1001',ltuid:'11',ck}],getHygSignAccounts:async()=>({accounts:[],errors:[]}),getAllSignOwners:async()=>['owner','duplicate'],discoverSignAccounts:async(u,{seen})=>{const games={gs:[],sr:[],zzz:[],hyg:[]};if(!seen.has('11'))games.gs.push({uid:'1001',region:'cn_gf01',ltuid:'11',ck});seen.add('11');return {games,errors:[]}},signOne:async(uid,c,g)=>{calls.push({sign:uid,g});return {uid,code:'ok',game:g}},GAME_LABEL:{gs:'原神',sr:'星铁',zzz:'绝区零',hyg:'星布谷地'},...extra}
  vm.createContext(ctx);vm.runInContext(strip(read('apps/autoSign.js'))+';globalThis.app=new autoSign();',ctx)
- ctx.app.reportGroup=async(g,agg)=>{reports.push({g,agg});return true}
+ ctx.app.buildReport=async agg=>{reports.push({agg});return 'image'}
  const e={user_id:'master',self_id:'bot',group_id:'group',isMaster:true,isGroup:true,reply:async m=>replies.push(m)}
  return {ctx,app:ctx.app,dir,e,replies,calls,reports,settings,stop:()=>{current=false},file:path.join(dir,'data/auto_sign.json')}
 }
@@ -70,4 +70,19 @@ test('崩坏3入口仍拒绝私聊，没角色给创建角色提示而非误导�
  const h=harness(t,{getBh3SignAccounts:async()=>({accounts:[],errors:[]}),GAME_LABEL:{bh3:'崩坏3'}})
  await h.app.signBh3({...h.e,isGroup:false});assert.equal(h.calls.length,0)
  await h.app.signBh3(h.e);assert.match(h.replies.at(-1),/创建角色/);assert.equal(h.calls.filter(x=>x.sign).length,0)
+})
+
+
+test('手动全部游戏签到仅回复发起会话，名单不触发主动推送',async t=>{
+ const h=harness(t,{pushSignSummary:async()=>assert.fail('手动签到不能触发主动推送')})
+ h.settings.auto_sign_push_targets=[{bot:'bot',groups:['elsewhere'],friends:['admin']}]
+ await h.app.signAll({...h.e,isMaster:false,user_id:'member'})
+ assert.equal(h.reports.length,1);assert.ok(h.replies.includes('image'))
+})
+test('定时签到每轮仅渲染一次，传递游戏独立名单键和原计划',async t=>{
+ const pushes=[],h=harness(t,{pushSignSummary:async info=>pushes.push(info)})
+ await h.app.onAll(h.e);await h.app.runAll()
+ assert.equal(h.reports.length,1);assert.equal(pushes.length,1)
+ assert.equal(pushes[0].key,'auto_sign_push_targets');assert.equal(pushes[0].route.bot,'bot');assert.equal(pushes[0].image,'image')
+ await h.app.listSubs(h.e);assert.doesNotMatch(h.replies.at(-1),/undefined/)
 })

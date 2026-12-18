@@ -11,11 +11,11 @@ const strip=s=>s.replace(/^import[\s\S]*?from [^\n]+\n/gm,'').replace(/^export d
 function harness(t,extra={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'all-coin-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
  const replies=[],calls=[],reports=[],settings={},user={mysUsers:{11:{ck:'account_id=11;cookie_token=test-only'}}};let current=true
- const ctx={signCookieFor:(u,id)=>{const a=u?.mysUsers?.[id];return a&&a.type!=='hoyolab'&&a.ck&&new RegExp('(?:account_id|ltuid)(?:_v2)?='+id+'(?:;|$)').test(a.ck)&&/cookie_token(?:_v2)?=/.test(a.ck)?a.ck:''},checkSignCookie:async(u,id)=>({ok:true,cookie:u.mysUsers[id].ck}),retrySignCookie:async r=>r,fs,path,process,console,setTimeout:fn=>{fn();return 0},pluginDir:dir,plugin:class{constructor(o){Object.assign(this,o)}},Runtime:class{},guardModule(){},moment:()=>({format:()=>''}),config:()=>settings,quoteEnabled:()=>false,logger:{error(){},warn(){},debug(){},mark(){}},taskIsCurrent:()=>current,
+ const ctx={signTargetLabel:()=> '开启计划的群',replyImage:async(e,image)=>e.reply(image),pushSignSummary:async info=>{if(info.current()&&(!info.image||info.supplement))replies.push(info.text)},signCookieFor:(u,id)=>{const a=u?.mysUsers?.[id];return a&&a.type!=='hoyolab'&&a.ck&&new RegExp('(?:account_id|ltuid)(?:_v2)?='+id+'(?:;|$)').test(a.ck)&&/cookie_token(?:_v2)?=/.test(a.ck)?a.ck:''},checkSignCookie:async(u,id)=>({ok:true,cookie:u.mysUsers[id].ck}),retrySignCookie:async r=>r,fs,path,process,console,setTimeout:fn=>{fn();return 0},pluginDir:dir,plugin:class{constructor(o){Object.assign(this,o)}},Runtime:class{},guardModule(){},moment:()=>({format:()=>''}),config:()=>settings,quoteEnabled:()=>false,logger:{error(){},warn(){},debug(){},mark(){}},taskIsCurrent:()=>current,
  subscriptionRoute:e=>({bot:e.self_id,group:e.group_id,user:e.user_id,account:e.user_id,revision:'r'}),subscriptionMatches:(a,b)=>JSON.stringify(a)===JSON.stringify(b),scheduledEvent:(qq,g,r)=>({user_id:r.user||qq,originalUserId:r.account||qq,group_id:g,self_id:r.bot}),deliveryGroup:()=>({group:{sendMsg:async s=>replies.push(s)}}),
  FORUMS:{gs:{name:'原神'},sr:{name:'星铁'},zzz:{name:'绝区零'}},listBbsOwners:async()=>['owner','duplicate'],createUser:async()=>user,listBbsAccounts:async(q,e)=>[{stuid:'11',cookie:'stoken='+q,alts:[]}],runCoinTask:async(a,{e})=>{calls.push({a,e});return {code:'done',stuid:a.stuid,gained:50,after:100,rows:[],pending:false}},queryCoin:async()=>({ok:true,total:100,todayTotal:50,canGet:0}),...extra}
  vm.createContext(ctx);vm.runInContext(strip(read('apps/autoBbsCoin.js'))+';globalThis.app=new autoBbsCoin();',ctx)
- ctx.app.reportGroup=async(g,agg)=>{reports.push({g,agg});return true}
+ ctx.app.buildReport=async agg=>{reports.push({agg});return 'image'}
  const e={user_id:'master',group_id:'group',self_id:'bot',isGroup:true,isMaster:true,reply:async s=>replies.push(s)}
  return {ctx,app:ctx.app,dir,e,replies,calls,reports,settings,file:path.join(dir,'data/bbs_coin.json'),stop:()=>{current=false}}
 }
@@ -30,7 +30,7 @@ test('已解绑空账号不能复活旧记录，读取异常单独计数',async 
 test('中途关闭或模块失效停止后续请求及群回报',async t=>{const h=harness(t);await h.app.on(h.e);h.ctx.listBbsAccounts=async()=>{await h.app.off(h.e);return [{stuid:'11',cookie:'fixture',alts:[]}]};await h.app.runAll();assert.equal(h.calls.length,0);assert.equal(h.reports.length,0)})
 test('与游戏共用互斥队列：定时等待、手动拒绝重入、完成释放',async t=>{const h=harness(t);let release;const gameSource=fs.readFileSync(path.join(root,'modules/auto_sign/files/apps/autoSign.js'),'utf8');vm.runInContext('(function(){'+strip(gameSource)+';globalThis.gameApp=new autoSign();})()',h.ctx);const first=h.ctx.gameApp._withLock(()=>new Promise(r=>{release=r}),h.e);assert.equal(vm.runInContext('running.has(pluginDir)',h.ctx),true);await h.app.runNow(h.e);assert.match(h.replies.at(-1),/正在执行/);let ran=false;const next=h.app._withLock(async()=>{ran=true});assert.equal(ran,false);release();await first;await next;assert.equal(ran,true)})
 test('个人手动签到与余额保持可用且不创建自动计划',async t=>{const h=harness(t);await h.app.runNow(h.e);await h.app.balance(h.e);assert.equal(h.calls.length,1);assert.equal(fs.existsSync(h.file),false);assert.match(h.replies.at(-1),/米游币余额/)})
-test('汇总渲染失败发送文字，包含缺凭据和读取错误',async t=>{const h=harness(t,{listBbsAccounts:async()=>[]});h.app.reportGroup=async()=>false;await h.app.on(h.e);await h.app.runAll();assert.match(h.replies.at(-1),/失败 1.*缺少登录凭据 1/)})
+test('汇总渲染失败发送文字，包含缺凭据和读取错误',async t=>{const h=harness(t,{listBbsAccounts:async()=>[]});h.app.buildReport=async()=>false;await h.app.on(h.e);await h.app.runAll();assert.match(h.replies.at(-1),/失败 1.*缺少登录凭据 1/)})
 function ownerHarness(t,extra={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'coin-owners-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
  const ctx={fs,path,process:{cwd:()=>dir},console,config:()=>({}),DEFAULT_GSUID_DB_CANDIDATES:[],resolveConfiguredPaths:()=>[],getStokenDirs:()=>[],withReadonlyDb:async()=>[],...extra};vm.createContext(ctx);vm.runInContext(strip(read('utils/bbsCoinClient.js'))+';globalThis.list=listBbsOwners;',ctx);return {dir,ctx}
@@ -44,3 +44,12 @@ test('米游币CK校验确认已清理后不发社区签到',async t=>{const h=h
 test('社区权限不足不进入失效CK清理',async t=>{const h=harness(t,{runCoinTask:async()=>({code:'expired',authState:'scope',msg:'当前 stoken 不支持米游币',stuid:'11',rows:[]}),retrySignCookie:async()=>assert.fail()});await h.app.runNow(h.e);assert.match(h.replies.at(-1),/不支持米游币/)})
 
 test('轮到账号时CK已移除仅跳过该账号，继续处理后续账号',async t=>{const h=harness(t,{listBbsOwners:async()=>['owner'],createUser:async()=>({mysUsers:{11:{ck:'account_id=11;cookie_token=a;'},22:{ck:'account_id=22;cookie_token=b;'}}}),listBbsAccounts:async()=>[{stuid:'11',cookie:'stoken=a',alts:[]},{stuid:'22',cookie:'stoken=b',alts:[]}]});const done=[];h.app.runAccounts=async accounts=>{done.push(accounts[0].stuid);return accounts[0].stuid==='11'?[]:[{code:'done',stuid:'22',gained:50,after:100,rows:[]}]};await h.app.on(h.e);await h.app.runAll();assert.equal(done.join(','),'11,22');assert.equal(h.reports.length,1);assert.equal(h.reports[0].agg.alreadyAcc,1)})
+
+
+test('定时米游币每轮仅渲染一次，使用独立名单键',async t=>{
+ const pushes=[],h=harness(t,{pushSignSummary:async info=>pushes.push(info)})
+ await h.app.on(h.e);await h.app.runAll()
+ assert.equal(h.reports.length,1);assert.equal(pushes.length,1)
+ assert.equal(pushes[0].key,'bbs_coin_push_targets');assert.equal(pushes[0].route.bot,'bot');assert.equal(pushes[0].image,'image')
+ await h.app.listSubs(h.e);assert.doesNotMatch(h.replies.at(-1),/undefined/)
+})

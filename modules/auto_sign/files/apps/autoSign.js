@@ -1,5 +1,5 @@
 import { taskIsCurrent } from '../utils/taskLifecycle.js'
-import { subscriptionRoute, deliveryGroup, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
+import { subscriptionRoute, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
 /** 米游社签到：保留个人手动签到，主人统一管理全部 CK 的每日自动签到。
  * #全部游戏签到（群友仅本人；主人bot全部账号），#开启全部游戏签到 / #关闭全部游戏签到（仅主人）
  * #原神签到 / #星铁签到 / #绝区零签到 / #星布谷地签到 / #崩坏3签到（个人手动）
@@ -20,7 +20,8 @@ import { getBh3SignAccounts } from '../utils/bh3Accounts.js'
 import { signCookieFor } from '../utils/signCookieLifecycle.js'
 import { signOne, GAME_LABEL } from '../utils/signClient.js'
 import { config, pluginDir, toFileUrl, toDataUrl } from '../utils/pluginConfig.js'
-import { quoteEnabled, replyToContact } from '../utils/replyHelper.js'
+import { signTargetLabel, pushSignSummary } from '../utils/signPush.js'
+import { quoteEnabled, replyImage } from '../utils/replyHelper.js'
 import { renderTpl } from '../utils/render.js'
 import { guardModule } from '../utils/modules.js'
 
@@ -132,7 +133,7 @@ export class autoSign extends plugin {
     subs.all[route.bot] = route
     if (!saveSubs(subs)) { await e.reply('保存自动签到设置失败，请稍后重试', quoteEnabled()); return true }
     const cron = config().auto_sign_cron || DEFAULT_CRON
-    await e.reply('已开启全部账号自动签到' + (cron === DEFAULT_CRON ? '，每天凌晨 2 点开始' : '，按锅巴设置的签到时间执行') + '\n自动读取 bot 保存的存活 CK，签到全部支持的游戏角色，汇总发到本群。\n发送 #全部游戏签到 立即执行；#关闭全部游戏签到 停用。', quoteEnabled())
+    await e.reply('已开启全部账号自动签到' + (cron === DEFAULT_CRON ? '，每天凌晨 2 点开始' : '，按锅巴设置的签到时间执行') + '\n自动读取 bot 保存的存活 CK，签到全部支持的游戏角色，定时推送范围：' + signTargetLabel(config(), 'auto_sign_push_targets', route) + '。\n发送 #全部游戏签到 立即执行；#关闭全部游戏签到 停用。', quoteEnabled())
     return true
   }
 
@@ -172,7 +173,7 @@ export class autoSign extends plugin {
 
   async runGlobal(route, cache = new Map(), manual = null, personalOwner = null) {
     const current = () => taskIsCurrent() && config().auto_sign_enable !== false && (manual || subscriptionMatches(loadSubs().all[route.bot], route))
-    const agg = { stillCurrent: current, games: {} }
+    const agg = { games: {} }
     for (const game of GAMES) agg.games[game] = { ok: 0, already: 0, expired: 0, fail: 0 }
     const start = Date.now(), seen = new Set(), roles = new Set()
     let readErrors = 0
@@ -202,15 +203,23 @@ export class autoSign extends plugin {
       }
     }
     if (!current()) return
-    const gid = JSON.stringify([route.bot, String(route.group)])
-    const reported = await this.reportGroup(gid, agg, this._fmtCost(Date.now() - start))
     const count = Object.values(agg.games).reduce((n, b) => n + b.ok + b.already + b.expired + b.fail, 0)
-    if (readErrors || !count || !reported) {
-      const failed = Object.values(agg.games).reduce((n, b) => n + b.expired + b.fail, 0)
-      const text = (count ? '全部游戏签到完成：成功 ' + (count - failed) + '，失败 ' + failed + '。' : '本轮没有可签到的游戏角色。') + (readErrors ? '有 ' + readErrors + ' 项账号或角色读取失败，请检查登录状态后重试。' : (!count ? '请先扫码登录并确认账号下有支持的游戏角色。' : ''))
-      if (manual) await manual.reply(text, quoteEnabled())
-      else if (current()) await deliveryGroup(route.group, route.bot).group.sendMsg(text)
+    const failed = Object.values(agg.games).reduce((n, b) => n + b.expired + b.fail, 0)
+    const text = (count ? '全部游戏签到完成：成功 ' + (count - failed) + '，失败 ' + failed + '。' : '本轮没有可签到的游戏角色。') + (readErrors ? '有 ' + readErrors + ' 项账号或角色读取失败，请检查登录状态后重试。' : (!count ? '请先扫码登录并确认账号下有支持的游戏角色。' : ''))
+    const image = await this.buildReport(agg, this._fmtCost(Date.now() - start)).catch(error => {
+      logger?.error?.('[xhh-TL][自动签到] 汇总渲染失败：' + error.name)
+    })
+    if (!current()) return
+    if (manual) {
+      let sent = false
+      if (image) {
+        try { sent = (await replyImage(manual, image, quoteEnabled())) !== false }
+        catch (error) { logger?.warn?.('[xhh-TL][自动签到] 手动汇总图回复失败：' + error.name) }
+      }
+      if (!sent || readErrors) await manual.reply(text, quoteEnabled())
+      return
     }
+    await pushSignSummary({key:'auto_sign_push_targets', route, current, image, text, supplement:readErrors > 0})
   }
 
   _disabled(e) {
@@ -278,7 +287,7 @@ export class autoSign extends plugin {
     if (this._groupOnly(e)) return true
     const route = loadSubs().all[String(e.self_id ?? e.bot?.uin ?? '')]
     await e.reply(route
-      ? '全部账号自动签到：已开启\n执行时间：' + (config().auto_sign_cron || DEFAULT_CRON) + '\n汇总群：' + route.group
+      ? '全部账号自动签到：已开启\n执行时间：' + (config().auto_sign_cron || DEFAULT_CRON) + '\n推送范围：' + signTargetLabel(config(), 'auto_sign_push_targets', route)
       : '全部账号自动签到：未开启\n请机器人主人发送 #开启全部游戏签到，每天凌晨 2 点开始。', quoteEnabled())
     return true
   }
@@ -369,8 +378,8 @@ export class autoSign extends plugin {
     return out
   }
 
-  /** 渲染并发送某群的签到汇总图 */
-  async reportGroup(gid, agg, totalCost) {
+  /** 每轮只渲染一次签到汇总图 */
+  async buildReport(agg, totalCost) {
     // 只列有签到活动的游戏（任一计数 > 0）
     // 图上只给「成功 / 失败」两列：already（今天已签过）本就是签上了的正常终态，
     // expired（凭证失效）和 fail 一样都是没签上 —— 这也正是下面 unsigned 的口径。
@@ -392,24 +401,15 @@ export class autoSign extends plugin {
     if (!rows.length) return // 该群本轮无任何可签账号
 
     const image = await this.renderSummary({ rows, unsigned, totalCost })
-    if (!image) return
-    try {
-      const [botId,groupId]=JSON.parse(gid)
-      const {bot,group}=deliveryGroup(groupId,botId)
-      if(!taskIsCurrent()||(agg.stillCurrent && !agg.stillCurrent()))return
-      await replyToContact({bot, self_id:botId}, group, segment.image(image))
-      // 图上只剩「成功 / 失败」两列，细分唯一的去处就是这条日志 ——
-      // 「凭证失效」和「撞码失败」的处理方式完全不同，排查时必须能分开看
-      const detail = GAMES
-        .map((g) => [g, agg.games[g]])
-        .filter(([, b]) => b.ok + b.already + b.expired + b.fail)
-        .map(([g, b]) => `${g} 签上${b.ok}/已签${b.already}/失效${b.expired}/失败${b.fail}`)
-        .join('，')
-      logger?.mark?.(`[xhh-TL][自动签到] 已发送群 ${gid} 汇总图（${rows.length} 个游戏，未签 ${unsigned}${detail ? `；${detail}` : ''}）`)
-      return true
-    } catch (err) {
-      logger?.error?.(`[xhh-TL][自动签到] 群 ${gid} 汇总图发送失败: ${err.message}`)
-    }
+    // 图上只剩「成功 / 失败」两列，细分唯一的去处就是这条日志 ——
+    // 「凭证失效」和「撞码失败」的处理方式完全不同，排查时必须能分开看
+    const detail = GAMES
+      .map((g) => [g, agg.games[g]])
+      .filter(([, b]) => b.ok + b.already + b.expired + b.fail)
+      .map(([g, b]) => `${g} 签上${b.ok}/已签${b.already}/失效${b.expired}/失败${b.fail}`)
+      .join('，')
+    logger?.mark?.(`[xhh-TL][自动签到] 汇总统计（${rows.length} 个游戏，未签 ${unsigned}${detail ? `；${detail}` : ''}）`)
+    return image
   }
 
   /** 组装 renderData 并出图；定时场景借 Runtime 拿 render 能力 */
@@ -442,7 +442,7 @@ export class autoSign extends plugin {
 
     // 定时场景无真实 e，用假 e + Runtime 复用渲染引擎
     const fakeE = this.makeFakeE('0', '')
-    // reply:false → 只拿 webp buffer，发送由调用方（reportGroup）负责
+    // reply:false → 只拿 webp buffer，发送由调用方负责
     return (await renderTpl(fakeE, {
       tpl: 'auto_sign',
       tplFile,

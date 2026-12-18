@@ -1,5 +1,5 @@
 import { taskIsCurrent } from '../utils/taskLifecycle.js'
-import { subscriptionRoute, deliveryGroup, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
+import { subscriptionRoute, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
 /** 米游币全量自动任务：主人 #开启全部米游币签到 / #关闭全部米游币签到。
  * 每天默认02:00读取全部存活账号；移除旧个人自动订阅。
  * #米游币签到 / #米游币任务、#米游币余额 / #米币余额 仍为个人手动操作。
@@ -14,7 +14,8 @@ import Runtime from '../../../lib/plugins/runtime.js'
 import { runCoinTask, queryCoin, listBbsAccounts, listBbsOwners, FORUMS } from '../utils/bbsCoinClient.js'
 import { createUser } from '../utils/userBind.js'
 import { signCookieFor, checkSignCookie, retrySignCookie } from '../utils/signCookieLifecycle.js'
-import { quoteEnabled, replyToContact } from '../utils/replyHelper.js'
+import { signTargetLabel, pushSignSummary } from '../utils/signPush.js'
+import { quoteEnabled } from '../utils/replyHelper.js'
 import { renderTpl } from '../utils/render.js'
 import {
   config,
@@ -149,7 +150,7 @@ export class autoBbsCoin extends plugin {
     subs.all[route.bot] = route
     if (!saveSubs(subs)) { await e.reply('保存米游币签到设置失败，请稍后重试', quoteEnabled()); return true }
     const cron = config().bbs_coin_cron || DEFAULT_CRON
-    await e.reply('已开启全部米游币签到' + (cron === DEFAULT_CRON ? '，每天凌晨 2 点开始' : '，按锅巴设置时间执行') + '\n自动读取 bot 保存的全部存活账号，汇总发到本群；没有 CK 的账号直接跳过，CK 失效先刷新，确认仍失效后清除。\n发送 #关闭全部米游币签到 停用。', quoteEnabled())
+    await e.reply('已开启全部米游币签到' + (cron === DEFAULT_CRON ? '，每天凌晨 2 点开始' : '，按锅巴设置时间执行') + '\n自动读取 bot 保存的全部存活账号，定时推送范围：' + signTargetLabel(config(), 'bbs_coin_push_targets', route) + '；没有 CK 的账号直接跳过，CK 失效先刷新，确认仍失效后清除。\n发送 #关闭全部米游币签到 停用。', quoteEnabled())
     return true
   }
 
@@ -166,7 +167,7 @@ export class autoBbsCoin extends plugin {
   async listSubs(e) {
     if (this._groupOnly(e)) return true
     const sub = loadSubs().all[String(e.self_id ?? e.bot?.uin ?? '')]
-    await e.reply(sub ? '全部米游币签到：已开启\n执行时间：' + (config().bbs_coin_cron || DEFAULT_CRON) + '\n汇总群：' + sub.group : '全部米游币签到：未开启\n请机器人主人发送 #开启全部米游币签到。', quoteEnabled())
+    await e.reply(sub ? '全部米游币签到：已开启\n执行时间：' + (config().bbs_coin_cron || DEFAULT_CRON) + '\n推送范围：' + signTargetLabel(config(), 'bbs_coin_push_targets', sub) : '全部米游币签到：未开启\n请机器人主人发送 #开启全部米游币签到。', quoteEnabled())
     return true
   }
 
@@ -302,7 +303,7 @@ export class autoBbsCoin extends plugin {
   async runGlobal(route, cache = new Map()) {
     const current = () => taskIsCurrent() && config().bbs_coin_enable !== false && subscriptionMatches(loadSubs().all[route.bot], route)
     const games = resolveGames(), start = Date.now(), accounts = new Map(), missing = new Map()
-    const agg = { stillCurrent: current, participants: new Set(), gained: 0, totalCoin: 0, failed: 0, pending: 0, signedAcc: 0, alreadyAcc: 0, missing: 0, readErrors: 0, rows: {} }
+    const agg = { participants: new Set(), gained: 0, totalCoin: 0, failed: 0, pending: 0, signedAcc: 0, alreadyAcc: 0, missing: 0, readErrors: 0, rows: {} }
     for (const game of games) agg.rows[game] = { signed: 0, err: 0 }
     for (const qq of await listBbsOwners()) {
       if (!current()) return
@@ -339,9 +340,11 @@ export class autoBbsCoin extends plugin {
       this._tallyCoin(agg, result)
     }
     if (!current()) return
-    const gid = JSON.stringify([route.bot, String(route.group)])
-    const reported = await this.reportGroup(gid, agg, games, this._fmtCost(Date.now() - start))
-    if (!reported && current()) await deliveryGroup(route.group, route.bot).group.sendMsg('全部米游币签到完成：新签到 ' + agg.signedAcc + '，已完成 ' + agg.alreadyAcc + '，失败 ' + agg.failed + '；缺少登录凭据 ' + agg.missing + '，账号读取失败 ' + agg.readErrors + '。')
+    const text = '全部米游币签到完成：新签到 ' + agg.signedAcc + '，已完成 ' + agg.alreadyAcc + '，失败 ' + agg.failed + '；缺少登录凭据 ' + agg.missing + '，账号读取失败 ' + agg.readErrors + '。'
+    const image = await this.buildReport(agg, games, this._fmtCost(Date.now() - start)).catch(error => {
+      logger?.error?.('[xhh-TL][米游币] 汇总渲染失败：' + error.name)
+    })
+    await pushSignSummary({key:'bbs_coin_push_targets', route, current, image, text})
   }
 
   _tallyCoin(agg, r) {
@@ -378,8 +381,8 @@ export class autoBbsCoin extends plugin {
     return out
   }
 
-  /** 渲染并发送某群的米游币汇总图 */
-  async reportGroup(gid, agg, games, totalCost) {
+  /** 每轮只渲染一次米游币汇总图 */
+  async buildReport(agg, games, totalCost) {
     // 配置里开了哪些版块就画哪些行，全 0 的也照画。
     // 早先会把「一件事没做」的行 continue 掉、行空则整张图不发，
     // 结果「今日已拿满」和「任务没触发」在群里长得一模一样，只能翻日志分辨。
@@ -396,7 +399,7 @@ export class autoBbsCoin extends plugin {
     }
     if (!rows.length) {
       // bbs_coin_games 配置为空或所有订阅者均无可用账号，仍然出图说明情况
-      logger?.mark?.(`[xhh-TL][米游币] 群 ${gid} 无可渲染版块，仍发空图`)
+      logger?.mark?.(`[xhh-TL][米游币] 无可渲染版块，仍发空图`)
     }
 
     // 一件事都没做时给一句话说明，免得三行全 0 被当成故障
@@ -430,17 +433,7 @@ export class autoBbsCoin extends plugin {
       signedAcc: agg.signedAcc,
       alreadyAcc: agg.alreadyAcc,
     })
-    if (!image) return
-    try {
-      const [botId,groupId]=JSON.parse(gid)
-      const {bot,group}=deliveryGroup(groupId,botId)
-      if(!taskIsCurrent()||(agg.stillCurrent && !agg.stillCurrent()))return
-      await replyToContact({bot, self_id:botId}, group, segment.image(image))
-      logger?.mark?.(`[xhh-TL][米游币] 已发送群 ${gid} 汇总图（今日 +${agg.gained} 币，${rows.length} 个版块${agg.pending ? `，${agg.pending} 个待入账` : ''}${note ? `，${note}` : ''}）`)
-      return true
-    } catch (err) {
-      logger?.error?.(`[xhh-TL][米游币] 群 ${gid} 汇总图发送失败: ${err.message}`)
-    }
+    return image
   }
 
   /** 组装 renderData 并出图；定时场景借 Runtime 拿 render 能力 */
