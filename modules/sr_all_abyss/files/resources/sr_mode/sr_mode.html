@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<style>html{font-size:{{scalePx || 1}}px}</style>
+<link rel="stylesheet" href="{{ppath}}sr_mode/sr_mode.css">
+</head>
+<body class="m-{{mode}}"><div id="container">
+<svg class="sky" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="stars" width="219" height="177" patternUnits="userSpaceOnUse"><g fill="#dee9ff" opacity=".34"><circle cx="31" cy="61" r="1.2"/><circle cx="135" cy="156" r=".8"/><circle cx="75" cy="25" r=".65"/><circle cx="149" cy="80" r=".9"/><circle cx="196" cy="111" r=".7"/><circle cx="27" cy="169" r=".9"/></g></pattern></defs><rect width="100%" height="100%" fill="url(#stars)"/><svg x="55%" y="0" width="45%" height="40%" viewBox="0 0 400 260" preserveAspectRatio="xMaxYMin meet"><g fill="none" stroke="#a0baff" opacity=".2"><circle cx="315" cy="-120" r="246"/><circle cx="315" cy="-120" r="252"/><path d="M0 239 Q190 38 420 10"/></g><path fill="#ffe6ac" d="M164 64l2 10 10 2-10 2-2 10-2-10-10-2 10-2z"/></svg></svg>
+
+<header><svg viewBox="0 0 60 36" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 13h10m-7 6h7m-4 6h5m3 0V8h24l14 13v4zM22 8v17m6-12h10l6 6H28zM2 30h52"/><path fill="currentColor" stroke="none" d="M51 0l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></svg><strong>星穹列车</strong> ASTRAL EXPRESS <div class="space"></div>{{title}} · {{type===2 ? '上期' : '本期'}}</header>
+
+<div class="head">
+  <div class="title"><span class="eyebrow">{{en}}</span><h1>{{title}}·挑战回顾</h1><div class="period">统计周期　{{period}}</div></div>
+  <div class="account"><b>{{nickname || '开拓者'}}</b><span>UID {{uid}}</span></div>
+</div>
+
+{{if mode === 'peak'}}
+<div class="chips">
+  <span class="chip"><em>王棋</em><b>{{summary.bossStars}}</b> 星</span>
+  <span class="chip"><em>骑士</em><b>{{summary.mobStars}}</b> 星</span>
+  <span class="chip"><em>挑战</em><b>{{summary.battles}}</b> 次</span>
+  {{if version}}<span class="chip"><em>版本</em><b>{{version}}</b></span>{{/if}}
+</div>
+
+<section class="card boss">
+  <div class="card-head">
+    <div><h2>{{boss.name}}</h2><div class="tags">{{if boss.hardMode}}<span class="tag hard">绝境</span>{{/if}}{{if boss.cleared}}<span class="tag ok">已通关</span>{{else}}<span class="tag off">未通关</span>{{/if}}</div></div>
+    <div class="card-meta">{{if boss.rounds != null}}<span>使用轮次 <b>{{boss.rounds}}</b></span>{{/if}}<span class="stars">{{each Array(boss.stars)}}★{{/each}}</span>{{if boss.time}}<time>{{boss.time}}</time>{{/if}}</div>
+  </div>
+  {{if boss.avatars.length}}<div class="party">{{each boss.avatars a}}{{set av = avatars[a.id] || {} }}
+    <div class="actor">
+      <div class="portrait">{{if av.face}}<img class="face" src="{{_miao_path}}{{av.face}}" alt="">{{else if a.icon}}<img class="face" src="{{a.icon}}" alt="">{{/if}}
+        {{if a.element}}<img class="elem" src="{{ppath}}sr_mode/imgs/elem/{{elemIcon(a.element)}}" alt="">{{/if}}
+        <span class="cons">{{av.cons != null ? av.cons : a.rank || 0}}</span></div>
+      <div class="actor-name">{{av.name || a.name || av.abbr || a.abbr}}</div>
+      <div class="actor-lv">Lv.{{av.level || a.level || '—'}} <i>★{{av.star || a.rarity || 5}}</i></div>
+      {{if !mysFailed && av.talent}}<div class="talents">{{each av.talent t}}<span>{{t.level}}</span>{{/each}}</div>{{/if}}
+      {{if !mysFailed}}<div class="gear">{{if av.weapon && av.weapon.img}}<img class="lc" src="{{_miao_path}}{{av.weapon.img}}" alt="">{{/if}}{{if av.artisSet && av.artisSet.imgs}}{{each av.artisSet.imgs im}}<img class="relic" src="{{_miao_path}}{{im}}" alt="">{{/each}}{{/if}}{{if av.equipmentMissing}}<span class="gear-miss">装备资料未获取</span>{{/if}}</div>{{/if}}
+    </div>{{/each}}</div>{{/if}}
+  {{if boss.buff}}<div class="buff"><b>{{boss.buff.name}}</b><p>{{boss.buff.desc}}</p></div>{{/if}}
+</section>
+
+{{each knights k}}
+<section class="card knight {{if !k.avatars.length}}empty{{/if}}">
+  <div class="card-head">
+    <div><h2>{{k.name}}</h2><div class="tags">{{if k.isFast}}<span class="tag fast">快速通关</span>{{else if k.cleared}}<span class="tag ok">已通关</span>{{else}}<span class="tag off">未通关</span>{{/if}}</div></div>
+    <div class="card-meta">{{if k.rounds != null}}<span>使用轮次 <b>{{k.rounds}}</b></span>{{/if}}<span class="stars">{{each Array(k.stars)}}★{{/each}}</span>{{if k.time}}<time>{{k.time}}</time>{{/if}}</div>
+  </div>
+  {{if k.avatars.length}}<div class="party">{{each k.avatars a}}{{set av = avatars[a.id] || {} }}
+    <div class="actor">
+      <div class="portrait">{{if av.face}}<img class="face" src="{{_miao_path}}{{av.face}}" alt="">{{else if a.icon}}<img class="face" src="{{a.icon}}" alt="">{{/if}}
+        {{if a.element}}<img class="elem" src="{{ppath}}sr_mode/imgs/elem/{{elemIcon(a.element)}}" alt="">{{/if}}
+        <span class="cons">{{av.cons != null ? av.cons : a.rank || 0}}</span></div>
+      <div class="actor-name">{{av.name || a.name || av.abbr || a.abbr}}</div>
+      <div class="actor-lv">Lv.{{av.level || a.level || '—'}} <i>★{{av.star || a.rarity || 5}}</i></div>
+      {{if !mysFailed && av.talent}}<div class="talents">{{each av.talent t}}<span>{{t.level}}</span>{{/each}}</div>{{/if}}
+      {{if !mysFailed}}<div class="gear">{{if av.weapon && av.weapon.img}}<img class="lc" src="{{_miao_path}}{{av.weapon.img}}" alt="">{{/if}}{{if av.artisSet && av.artisSet.imgs}}{{each av.artisSet.imgs im}}<img class="relic" src="{{_miao_path}}{{im}}" alt="">{{/each}}{{/if}}{{if av.equipmentMissing}}<span class="gear-miss">装备资料未获取</span>{{/if}}</div>{{/if}}
+    </div>{{/each}}</div>{{/if}}
+</section>
+{{/each}}
+
+{{else}}
+<div class="chips">
+  <span class="chip"><em>星数</em><b>{{summary.stars}}</b>{{if summary.extraStars}} <span class="extra">+{{summary.extraStars}} 星启</span>{{/if}}</span>
+  {{if summary.battles != null}}<span class="chip"><em>挑战</em><b>{{summary.battles}}</b> 次</span>{{/if}}
+  {{if summary.totalRounds != null}}<span class="chip"><em>总轮数</em><b>{{summary.totalRounds}}</b> 轮</span>{{/if}}
+  {{if summary.totalScore}}<span class="chip"><em>总分</em><b>{{summary.totalScore}}</b></span>{{/if}}
+  {{if summary.bestFloor}}<span class="chip"><em>最高</em><b>{{summary.bestFloor}}</b></span>{{/if}}
+</div>
+
+{{each floors floor}}
+<section class="floor">
+  <div class="floor-head">
+    <div class="floor-title"><h2>{{floor.name}}</h2>{{if floor.starMode}}<span class="star-badge"><i>✦</i>星启模式</span>{{/if}}{{if floor.isFast}}<span class="fast-badge">快速通关</span>{{/if}}</div>
+    <div class="floor-meta">{{if floor.rounds != null}}<span>使用轮次 <b>{{floor.rounds}}</b></span>{{/if}}{{if floor.score}}<span>总分 <b>{{floor.score}}</b></span>{{/if}}<span class="stars">{{each Array(floor.stars)}}★{{/each}}{{if floor.extraStars}}<i>+{{floor.extraStars}}</i>{{/if}}</span></div>
+  </div>
+  {{each floor.nodes node}}
+  <article class="node">
+    <div class="node-head">{{if node.bossIcon}}<img class="boss-icon" src="{{node.bossIcon}}" alt="">{{/if}}<span class="node-label">{{node.label}}</span>{{if node.score}}<span class="node-score">积分 <b>{{node.score}}</b></span>{{/if}}{{if node.time}}<time>{{node.time}}</time>{{/if}}</div>
+    <div class="party">{{each node.avatars a}}{{set av = avatars[a.id] || {} }}
+      <div class="actor">
+        <div class="portrait">{{if av.face}}<img class="face" src="{{_miao_path}}{{av.face}}" alt="">{{else if a.icon}}<img class="face" src="{{a.icon}}" alt="">{{/if}}
+          {{if a.element}}<img class="elem" src="{{ppath}}sr_mode/imgs/elem/{{elemIcon(a.element)}}" alt="">{{/if}}
+          <span class="cons">{{av.cons != null ? av.cons : a.rank || 0}}</span></div>
+        <div class="actor-name">{{av.name || a.name || av.abbr || a.abbr}}</div>
+        <div class="actor-lv">Lv.{{av.level || a.level || '—'}} <i>★{{av.star || a.rarity || 5}}</i></div>
+        {{if !mysFailed && av.talent}}<div class="talents">{{each av.talent t}}<span>{{t.level}}</span>{{/each}}</div>{{/if}}
+        {{if !mysFailed}}<div class="gear">{{if av.weapon && av.weapon.img}}<img class="lc" src="{{_miao_path}}{{av.weapon.img}}" alt="">{{/if}}{{if av.artisSet && av.artisSet.imgs}}{{each av.artisSet.imgs im}}<img class="relic" src="{{_miao_path}}{{im}}" alt="">{{/each}}{{/if}}{{if av.equipmentMissing}}<span class="gear-miss">装备资料未获取</span>{{/if}}</div>{{/if}}
+      </div>{{/each}}</div>
+    {{if node.buff}}<div class="buff"><b>{{node.buff.name}}</b><p>{{node.buff.desc}}</p></div>{{/if}}
+  </article>
+  {{/each}}
+</section>
+{{/each}}
+{{/if}}
+
+<footer><b>✦</b> 小火花 · 星铁战绩 <div class="rail"></div> {{title}}{{if version}}　·　VER. {{version}}{{/if}}<div class="barcode"></div></footer>
+</div></body></html>

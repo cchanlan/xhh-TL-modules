@@ -1,7 +1,7 @@
 {
   "id": "sr_all_abyss",
   "label": "星铁全部深渊",
-  "description": "汇总星铁混沌回忆、虚构叙事、末日幻影与异相仲裁。",
+  "description": "汇总星铁混沌回忆、虚构叙事、末日幻影与异相仲裁，并提供单模式星铁图鉴风战绩。",
   "coreApi": 2,
   "dependencies": [
     "shared_account",
@@ -11,6 +11,10 @@
     {
       "path": "apps/Abyss.js",
       "export": "Abyss"
+    },
+    {
+      "path": "apps/AbyssModes.js",
+      "export": "AbyssModes"
     }
   ],
   "internal": false,
@@ -21,7 +25,19 @@
     "resources/all-abyss.html",
     "resources/background.png",
     "apps/allAbyssModule.js",
-    "resources/sr_all_abyss.css"
+    "resources/sr_all_abyss.css",
+    "apps/AbyssModes.js",
+    "apps/modeRenderer.js",
+    "apps/srModeView.js",
+    "resources/sr_mode/sr_mode.html",
+    "resources/sr_mode/sr_mode.css",
+    "resources/sr_mode/imgs/elem/elem-phy.webp",
+    "resources/sr_mode/imgs/elem/elem-fire.webp",
+    "resources/sr_mode/imgs/elem/elm-ice.webp",
+    "resources/sr_mode/imgs/elem/elem-elec.webp",
+    "resources/sr_mode/imgs/elem/elem-wind.webp",
+    "resources/sr_mode/imgs/elem/elem-auantum.webp",
+    "resources/sr_mode/imgs/elem/elem-imaginary.webp"
   ],
   "minCoreVersion": "2.1.13",
   "minNodeVersion": "18.17.0"
