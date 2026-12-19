@@ -138,7 +138,20 @@ export class redeemCodes extends plugin {
             if (wait) await sleep(wait)
             if (await redis.get(lockKey) !== token || !isModuleEnabled('redeem')) return results
             if (subscription && (!taskIsCurrent() || await redis.hGet(SUBS, subscription.key) !== subscription.raw)) return results
-            try { result = await redeemCode(game, role, credentials.ck, code) }
+            try {
+              if (game === 'sr') {
+                const { redeemStarRailViaGameApi } = await import('../../genshin/model/starRailRedeemClient.js')
+                result = await redeemStarRailViaGameApi({ e, user, uid, owner: ltuid, ck: credentials.ck, code })
+                if (!Number.isInteger(result?.retcode)) {
+                  const error = new Error(result?.msg || '星铁协议上号兑换未完成，请稍后再试')
+                  error.code = 'REDEEM_GATEWAY'
+                  throw error
+                }
+                result.msg = MESSAGES[result.retcode] || result.msg || '兑换失败，请稍后再试'
+              } else {
+                result = await redeemCode(game, role, credentials.ck, code)
+              }
+            }
             catch (error) {
               logger.warn(`[xhh-TL][兑换码] ${game}/${uid}/${code} 请求失败: ${error.message}`)
               const message = error.code === 'REDEEM_GATEWAY' ? error.message : '兑换请求未完成，请稍后再试'
