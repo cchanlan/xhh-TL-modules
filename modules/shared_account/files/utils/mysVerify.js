@@ -20,15 +20,45 @@ async function requestSolver(settings, payload, timeout = 360000) {
   const method = isGeetestSolver(settings) && /\/geetest\/?$/.test(new URL(settings.address).pathname) ? 'GET' : 'POST'
   const { url, options } = solverRequest(settings, payload, method)
   const response = await fetch(url, { ...options, signal: AbortSignal.timeout(timeout) })
-  if (!response.ok) throw Object.assign(new Error('过码服务请求失败'), { code: 'SOLVER_HTTP', status: response.status })
-  return response.json()
+  let result
+  try { result = await response.json() }
+  catch (error) { if (response.ok) throw error }
+  // 只据固定错误类别给出提示，不把服务返回的 URL、Cookie 或 token 写进日志。
+  const message = [result?.message, result?.msg, result?.error, result?.detail]
+    .filter(value => typeof value === 'string').join('\n').slice(0, 8192)
+  const code = [401, 403].includes(response.status) || /(?:invalid|missing) token/i.test(message) ? 'SOLVER_AUTH'
+    : /missing\s+(?:gt\s*\/\s*challenge|captcha_id)/i.test(message) ? 'SOLVER_PARAMS'
+      : !response.ok ? 'SOLVER_HTTP' : ''
+  if (code) throw Object.assign(new Error('过码服务请求失败'), { code, status: response.status })
+  return result
+}
+
+function logSolverFailure(error, batch = false) {
+  const prefix = `[xhh-TL][verify] ${batch ? '批量过码' : '自动验证'}服务不可用`
+  if (error?.code === 'SOLVER_AUTH') {
+    log.error(`${prefix}（服务鉴权失败），请检查该服务的 token 与传递方式`)
+  } else if (error?.code === 'SOLVER_PARAMS') {
+    log.error(`${prefix}（缺少有效的 gt/challenge 或 captcha_id），请检查验证码参数与“过码接口类型”：仅收验证码参数的服务使用 geetest`)
+  } else {
+    const reason = error?.code === 'SOLVER_HTTP' ? `HTTP ${error.status}` : error?.name === 'TimeoutError' ? '请求超时' : '网络或响应异常'
+    log.error(`${prefix}（${reason}），请检查服务地址或稍后重试`)
+  }
 }
 
 function captchaParams(captcha) {
-  const risk = captcha?.gt_result || captcha || {}
-  const v4 = risk.geetest_v4 || risk.v4_info || (risk.captcha_id && !risk.gt ? risk : null)
-  if (v4 && typeof v4.captcha_id === 'string') return { captcha_id: v4.captcha_id, ...(typeof v4.risk_type === 'string' ? { risk_type: v4.risk_type } : {}) }
-  if (typeof risk.gt === 'string' && typeof risk.challenge === 'string') return { gt: risk.gt, challenge: risk.challenge, ...(typeof risk.gt_version === 'string' ? { gt_version: risk.gt_version } : {}) }
+  const nonEmpty = value => typeof value === 'string' && value.trim().length > 0
+  let risk = captcha
+  // 同时兼容业务 gt_result 与原始响应 data 包装；限制层数，异常对象不能无限展开。
+  for (let depth = 0; depth < 4 && risk && typeof risk === 'object' && !Array.isArray(risk); depth++) {
+    const v4 = risk.geetest_v4 || risk.v4_info || risk
+    if (nonEmpty(v4.captcha_id)) {
+      return { captcha_id: v4.captcha_id.trim(), ...(nonEmpty(v4.risk_type) ? { risk_type: v4.risk_type.trim() } : {}) }
+    }
+    if (nonEmpty(risk.gt) && nonEmpty(risk.challenge)) {
+      return { gt: risk.gt.trim(), challenge: risk.challenge.trim(), ...(nonEmpty(risk.gt_version) ? { gt_version: risk.gt_version.trim() } : {}) }
+    }
+    risk = risk.gt_result || risk.data
+  }
   return null
 }
 
@@ -68,7 +98,10 @@ async function solveGeetest(settings, payload, captcha) {
     }
     params = captchaParams(result.data)
   }
-  if (!params) return null
+  if (!params) {
+    log.mark('[xhh-TL][verify] 米游社返回的验证码参数不完整，未请求过码服务')
+    return null
+  }
   const raw = await requestSolver(settings, params)
   const result = raw?.data || raw
   if (params.captcha_id) {
@@ -114,8 +147,7 @@ export async function solveByLocalService({ cookie, autoVerifyAddr, autoVerifyTo
     log.mark('[xhh-TL][verify] 自动验证服务返回有效结果')
     return true
   } catch (error) {
-    const reason = error?.code === 'SOLVER_HTTP' ? `HTTP ${error.status}` : error?.name === 'TimeoutError' ? '请求超时' : '网络或响应异常'
-    log.error(`[xhh-TL][verify] 自动验证服务不可用（${reason}），请检查服务地址与 token`)
+    logSolverFailure(error)
     return false
   }
 }
@@ -146,8 +178,8 @@ export async function solveBatchByLocalService(cookies, autoVerifyAddr, game = '
     const results = Array.from({ length: count }, (_, index) => values[index]?.ok === true)
     log.mark(`[xhh-TL][verify] 批量自动过码完成：${results.filter(Boolean).length}/${count} 成功`)
     return results
-  } catch {
-    log.error('[xhh-TL][verify] 批量过码服务不可用，请检查服务地址与 token')
+  } catch (error) {
+    logSolverFailure(error, true)
     return new Array(count).fill(false)
   }
 }

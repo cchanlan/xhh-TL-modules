@@ -36,3 +36,76 @@ test('旧服务批量结果与输入数量严格对齐',async()=>{const h=harnes
 test('极验参数服务批量保留顺序、隔离账号失败且并发最多4',async()=>{let active=0,max=0;const h=harness({fetcher:async(url,options)=>{if(url.includes('createVerification'))return {ok:true,json:async()=>created};if(url.includes('verifyVerfication'))return {ok:true,json:async()=>({retcode:options.headers.Cookie==='bad'?1034:0,data:{challenge:'verified'}})};active++;max=Math.max(max,active);await new Promise(r=>setTimeout(r,2));active--;return {ok:true,json:async()=>solved}}});assert.deepEqual(Array.from(await h.solveBatchByLocalService(['a','bad','c','d','e'],'https://solver.invalid/solve','zzz')),[true,false,true,true,true]);assert.equal(max,4);assert.equal(h.calls.filter(c=>!c.url.includes('miyoushe')).every(c=>!c.options.body.includes('private-cookie')),true)})
 test('网络失败日志不包含token Cookie或原始错误URL',async()=>{const h=harness({responses:[new Error('https://solver.invalid/?token=my-secret private-cookie')]});assert.equal(await h.run(),false);assert.equal(h.logs.join('').includes('my-secret'),false);assert.equal(h.logs.join('').includes('private-cookie'),false)})
 test('HTTP鉴权失败不回交米游社',async()=>{const h=harness({fetcher:async url=>url.includes('createVerification')?{ok:true,json:async()=>created}:{ok:false,status:401,json:async()=>({})}});assert.equal(await h.run(),false);assert.equal(h.calls.length,2)})
+
+const invalidCaptchas = [
+ ['v3空gt', {gt:'',challenge:'challenge'}],
+ ['v3空challenge', {gt:'gt',challenge:''}],
+ ['v3空白字段', {gt:'  ',challenge:'\t'}],
+ ['v4空captcha_id', {captcha_id:''}],
+ ['v4空白captcha_id', {geetest_v4:{captcha_id:'  '}}],
+ ['v4嵌套空captcha_id', {gt_result:{v4_info:{captcha_id:''}}}],
+]
+for (const [name,captcha] of invalidCaptchas) {
+ test('空验证码参数重新申请而非直接外发 '+name, async()=>{
+  const h=harness({responses:[created,solved,verified]})
+  assert.equal(await h.run({captcha}),true)
+  assert.equal(h.calls.length,3)
+  assert.match(h.calls[0].url,/createVerification/)
+  assert.equal(JSON.parse(h.calls[1].options.body).gt,'test-gt')
+ })
+ test('官方仍返回空验证码参数时禁止请求服务 '+name, async()=>{
+  const h=harness({responses:[{retcode:0,data:captcha}]})
+  assert.equal(await h.run(),false)
+  assert.equal(h.calls.length,1)
+  assert.match(h.logs.join(''),new RegExp('验证码参数不完整'))
+ })
+}
+for (const captcha of [
+ {data:{gt:'wrapped-gt',challenge:'wrapped-challenge'}},
+ {data:{gt_result:{gt:'wrapped-gt',challenge:'wrapped-challenge'}}},
+]) test('识别data及gt_result包裹的有效参数 '+JSON.stringify(captcha),async()=>{
+ const h=harness({responses:[solved,verified]})
+ assert.equal(await h.run({captcha}),true)
+ assert.equal(h.calls.length,2)
+ assert.equal(JSON.parse(h.calls[0].options.body).gt,'wrapped-gt')
+})
+test('识别data包裹的v4参数且不外发其它字段',async()=>{
+ const h=harness({responses:[{data:{lot_number:'lot',captcha_output:'output',pass_token:'pass',gen_time:123}}]})
+ assert.equal(await h.run({captcha:{data:{geetest_v4:{captcha_id:'wrapped-id',risk_type:'slide',cookie:'do-not-send'}}}}),true)
+ assert.equal(h.calls.length,1)
+ assert.deepEqual(JSON.parse(h.calls[0].options.body),{captcha_id:'wrapped-id',risk_type:'slide'})
+})
+for(const status of [200,400,500]) test('缺参数响应单独分类且不误报token '+status,async()=>{
+ const h=harness({mode:'cookie',fetcher:async()=>({ok:status===200,status,json:async()=>({ok:false,error:'missing gt/challenge or captcha_id my-secret private-cookie https://private.invalid'})})})
+ assert.equal(await h.run(),false)
+ assert.equal(h.calls.length,1)
+ assert.match(h.logs.join(''),/gt\/challenge.*captcha_id/)
+ assert.match(h.logs.join(''),new RegExp('过码接口类型'))
+ assert.doesNotMatch(h.logs.join(''),/token|my-secret|private-cookie|https:/i)
+})
+test('参数服务报错后不盲目重试或回交官方',async()=>{
+ const h=harness({fetcher:async url=>url.includes('createVerification')?{ok:true,json:async()=>created}:{ok:false,status:500,json:async()=>({error:'missing gt/challenge or captcha_id'})}})
+ assert.equal(await h.run(),false)
+ assert.equal(h.calls.length,2)
+ assert.match(h.logs.join(''),new RegExp('gt/challenge'))
+})
+test('鉴权失败单独提示token与传递方式',async()=>{
+ const h=harness({mode:'cookie',fetcher:async()=>({ok:false,status:401,json:async()=>({message:'invalid token: missing token my-secret'})})})
+ assert.equal(await h.run(),false)
+ assert.match(h.logs.join(''),new RegExp('鉴权失败'))
+ assert.match(h.logs.join(''),new RegExp('传递方式'))
+ assert.doesNotMatch(h.logs.join(''),new RegExp('my-secret'))
+})
+test('非JSON的HTTP500保留状态且不误报token',async()=>{
+ const h=harness({mode:'cookie',fetcher:async()=>({ok:false,status:500,json:async()=>{throw new SyntaxError('private-cookie')}})})
+ assert.equal(await h.run(),false)
+ assert.match(h.logs.join(''),new RegExp('HTTP 500'))
+ assert.doesNotMatch(h.logs.join(''),/token|private-cookie/i)
+})
+test('旧服务批量缺参数与单次统一分类',async()=>{
+ const h=harness({mode:'cookie',fetcher:async()=>({ok:false,status:500,json:async()=>({error:'missing gt/challenge or captcha_id'})})})
+ assert.deepEqual(Array.from(await h.solveBatchByLocalService(['a','b'],'https://solver.invalid/solve')),[false,false])
+ assert.equal(h.calls.length,1)
+ assert.match(h.logs.join(''),new RegExp('过码接口类型'))
+ assert.doesNotMatch(h.logs.join(''),/token/i)
+})
