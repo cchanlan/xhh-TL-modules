@@ -4,7 +4,7 @@ body{width:900rem;font:21rem/1.5 'Noto Sans CJK SC','Noto Sans SC','Microsoft Ya
 #container{position:relative;isolation:isolate;overflow:hidden;padding:27rem 40rem 24rem;background:radial-gradient(ellipse at 85% -15%,#34487680,transparent 55%),radial-gradient(ellipse at 0% 93%,#372b5755,transparent 56%),linear-gradient(125deg,#161f38,#0c1121 73%)}
 .m-chaos{--accent:#d2b1ff}.m-story{--accent:#8ccaff}.m-boss{--accent:#a1d8ff}.m-peak{--accent:#f5d49b}
 .sky{position:absolute;inset:0;z-index:-1;width:100%;height:100%}
-header,footer,.head,.chips,.card-head,.card-meta,.party,.actor-lv,.talents,.gear,.floor-head,.floor-meta,.node-head,.buff{display:flex;align-items:center}
+header,footer,.head,.chips,.card-head,.card-meta,.party,.actor-lv,.gear,.floor-head,.floor-meta,.node-head,.buff{display:flex;align-items:center}
 header{font-size:16rem;letter-spacing:2rem;color:#aebdd8;gap:16rem;padding-bottom:20rem;border-bottom:1rem solid #bac9ff35}
 header strong{color:var(--gold);font-size:20rem;letter-spacing:4rem}
 header svg{width:56rem;height:35rem;color:var(--gold)}
@@ -48,18 +48,16 @@ section{margin-top:22rem}
 .actor{min-width:0;text-align:center;padding:0 6rem}
 .portrait{position:relative;isolation:isolate;margin:0 auto;width:150rem;height:150rem;display:grid;place-items:end center;background:radial-gradient(closest-side,#7286b252,transparent)}
 .portrait::before{content:'';position:absolute;inset:6rem;border:1rem solid #b4c3f044;border-radius:50%;z-index:-1}
-.face{width:138rem;height:138rem;object-fit:contain;object-position:center bottom;mask-image:linear-gradient(#000 88%,transparent)}
+.face{width:138rem;height:138rem;object-fit:contain;object-position:center bottom;transform:translateY(-6rem);clip-path:circle(69rem at 50% 50%);mask-image:linear-gradient(#000 88%,transparent)}
 .elem{position:absolute;left:2rem;bottom:2rem;padding:4rem;width:38rem;height:38rem;background:#172139;border:1rem solid #9fbafa38;border-radius:50%}
 .cons{position:absolute;right:2rem;bottom:2rem;min-width:30rem;padding:1rem 9rem 2rem;border-radius:3rem;background:#232b42;border:1rem solid #f6d59466;color:#f8dcab;font:600 17rem Arial;text-align:center}
 .actor-name{margin-top:7rem;font-size:21rem;font-weight:600;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .actor-lv{justify-content:center;gap:9rem;font:500 16rem Arial;color:#9db0d1;margin-top:2rem}
 .actor-lv i{font-style:normal;color:var(--gold)}
-.talents{justify-content:center;gap:4rem;margin-top:6rem}
-.talents span{flex:1;max-width:44rem;padding:2rem 0;border:1rem solid #ffffff26;border-radius:2rem;background:#ffffff14;font:600 15rem Arial;color:#e9eefb;text-align:center}
 .gear{justify-content:center;flex-wrap:wrap;gap:4rem;margin-top:7rem;min-height:46rem}
 .gear img{width:44rem;height:44rem;object-fit:contain}
-.gear img.lc{width:46rem;height:46rem}
-.gear .relic{background:#ffffff0f;border-radius:3rem;padding:2rem}
+.gear img.lc{width:44rem;height:44rem}
+.gear .relic{background:transparent;border:0;border-radius:0;padding:0}
 .gear-miss{font-size:14rem;color:#8799b9;line-height:1.3}
 .buff{margin:0 22rem 18rem;padding:12rem 15rem;gap:12rem;border-top:1rem solid var(--line);align-items:flex-start;color:#c6d4ea;font-size:17rem;line-height:1.6}
 .buff b{flex:none;color:var(--accent);font-weight:600;font-size:18rem}

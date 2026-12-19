@@ -30,10 +30,9 @@
     <div class="actor">
       <div class="portrait">{{if av.face}}<img class="face" src="{{_miao_path}}{{av.face}}" alt="">{{else if a.icon}}<img class="face" src="{{a.icon}}" alt="">{{/if}}
         {{if a.element}}<img class="elem" src="{{ppath}}sr_mode/imgs/elem/{{elemIcon(a.element)}}" alt="">{{/if}}
-        <span class="cons">{{av.cons != null ? av.cons : a.rank || 0}}</span></div>
+        <span class="cons">{{av.cons != null ? av.cons : a.rank || 0}}魂</span></div>
       <div class="actor-name">{{av.name || a.name || av.abbr || a.abbr}}</div>
       <div class="actor-lv">Lv.{{av.level || a.level || '—'}} <i>★{{av.star || a.rarity || 5}}</i></div>
-      {{if !mysFailed && av.talent}}<div class="talents">{{each av.talent t}}<span>{{t.level}}</span>{{/each}}</div>{{/if}}
       {{if !mysFailed}}<div class="gear">{{if av.weapon && av.weapon.img}}<img class="lc" src="{{_miao_path}}{{av.weapon.img}}" alt="">{{/if}}{{if av.artisSet && av.artisSet.imgs}}{{each av.artisSet.imgs im}}<img class="relic" src="{{_miao_path}}{{im}}" alt="">{{/each}}{{/if}}{{if av.equipmentMissing}}<span class="gear-miss">装备资料未获取</span>{{/if}}</div>{{/if}}
     </div>{{/each}}</div>{{/if}}
   {{if boss.buff}}<div class="buff"><b>{{boss.buff.name}}</b><p>{{boss.buff.desc}}</p></div>{{/if}}
@@ -49,10 +48,9 @@
     <div class="actor">
       <div class="portrait">{{if av.face}}<img class="face" src="{{_miao_path}}{{av.face}}" alt="">{{else if a.icon}}<img class="face" src="{{a.icon}}" alt="">{{/if}}
         {{if a.element}}<img class="elem" src="{{ppath}}sr_mode/imgs/elem/{{elemIcon(a.element)}}" alt="">{{/if}}
-        <span class="cons">{{av.cons != null ? av.cons : a.rank || 0}}</span></div>
+        <span class="cons">{{av.cons != null ? av.cons : a.rank || 0}}魂</span></div>
       <div class="actor-name">{{av.name || a.name || av.abbr || a.abbr}}</div>
       <div class="actor-lv">Lv.{{av.level || a.level || '—'}} <i>★{{av.star || a.rarity || 5}}</i></div>
-      {{if !mysFailed && av.talent}}<div class="talents">{{each av.talent t}}<span>{{t.level}}</span>{{/each}}</div>{{/if}}
       {{if !mysFailed}}<div class="gear">{{if av.weapon && av.weapon.img}}<img class="lc" src="{{_miao_path}}{{av.weapon.img}}" alt="">{{/if}}{{if av.artisSet && av.artisSet.imgs}}{{each av.artisSet.imgs im}}<img class="relic" src="{{_miao_path}}{{im}}" alt="">{{/each}}{{/if}}{{if av.equipmentMissing}}<span class="gear-miss">装备资料未获取</span>{{/if}}</div>{{/if}}
     </div>{{/each}}</div>{{/if}}
 </section>
@@ -80,10 +78,9 @@
       <div class="actor">
         <div class="portrait">{{if av.face}}<img class="face" src="{{_miao_path}}{{av.face}}" alt="">{{else if a.icon}}<img class="face" src="{{a.icon}}" alt="">{{/if}}
           {{if a.element}}<img class="elem" src="{{ppath}}sr_mode/imgs/elem/{{elemIcon(a.element)}}" alt="">{{/if}}
-          <span class="cons">{{av.cons != null ? av.cons : a.rank || 0}}</span></div>
+          <span class="cons">{{av.cons != null ? av.cons : a.rank || 0}}魂</span></div>
         <div class="actor-name">{{av.name || a.name || av.abbr || a.abbr}}</div>
         <div class="actor-lv">Lv.{{av.level || a.level || '—'}} <i>★{{av.star || a.rarity || 5}}</i></div>
-        {{if !mysFailed && av.talent}}<div class="talents">{{each av.talent t}}<span>{{t.level}}</span>{{/each}}</div>{{/if}}
         {{if !mysFailed}}<div class="gear">{{if av.weapon && av.weapon.img}}<img class="lc" src="{{_miao_path}}{{av.weapon.img}}" alt="">{{/if}}{{if av.artisSet && av.artisSet.imgs}}{{each av.artisSet.imgs im}}<img class="relic" src="{{_miao_path}}{{im}}" alt="">{{/each}}{{/if}}{{if av.equipmentMissing}}<span class="gear-miss">装备资料未获取</span>{{/if}}</div>{{/if}}
       </div>{{/each}}</div>
     {{if node.buff}}<div class="buff"><b>{{node.buff.name}}</b><p>{{node.buff.desc}}</p></div>{{/if}}

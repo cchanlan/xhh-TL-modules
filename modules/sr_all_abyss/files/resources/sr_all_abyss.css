@@ -56,7 +56,7 @@ h1{font-size:47rem;letter-spacing:4rem;color:#fff}
 .portrait{position:relative;isolation:isolate;margin:0 auto;width:132rem;height:123rem;display:grid;place-items:end center;background:radial-gradient(closest-side,#7286b257,transparent)}
 .portrait:before,.portrait:after{content:'';position:absolute;width:112rem;height:112rem;top:6rem;left:9rem;border:1rem solid #b4c3f044;border-radius:50%;z-index:-1}
 .portrait:after{transform:rotate(-35deg) scaleY(.42);border-color:#f0c88560;left:0;top:0;width:132rem;height:132rem}
-.face{width:114rem;height:116rem;object-fit:contain;object-position:center bottom;mask-image:linear-gradient(#000 87%,transparent)}
+.face{width:114rem;height:116rem;object-fit:contain;object-position:center bottom;transform:translateY(-3rem);clip-path:circle(56rem at 50% 50%);mask-image:linear-gradient(#000 87%,transparent)}
 .elem{position:absolute;left:0;bottom:0;padding:3rem;width:34rem;height:34rem;background:#172139;border:1rem solid #9fbafa38;border-radius:50%}
 .portrait b{position:absolute;bottom:0;right:0;color:#f8dcab;font-size:17rem;font-weight:600;padding:1rem 9rem 2rem;border-radius:4rem;background:#232b42;border:1rem solid #f6d59466}
 .actor h4{color:#fff;font-weight:600;font-size:22rem;line-height:1.4;margin:6rem 0 2rem;white-space:nowrap}
@@ -78,7 +78,7 @@ footer b{color:var(--gold);font-size:22rem}
 #peak .portrait{width:116rem;height:115rem}
 #peak .portrait:before{width:104rem;height:104rem;left:5rem}
 #peak .portrait:after{width:114rem;height:114rem;top:0;left:0}
-#peak .face{width:105rem;height:108rem}
+#peak .face{width:105rem;height:108rem;clip-path:circle(52rem at 50% 50%)}
 #peak .actor h4{font-size:20rem}
 #peak .gear{gap:2rem}
 #peak .gear img{width:39rem;height:39rem}
