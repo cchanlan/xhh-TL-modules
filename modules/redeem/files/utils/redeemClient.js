@@ -2,7 +2,7 @@ import fetch from 'node-fetch'
 
 export const GAMES = {
   gs: { biz: 'hk4e_cn', host: 'https://hk4e-api.mihoyo.com', name: '原神', source: 'genshin', official: '75276539', gid: 2 },
-  sr: { biz: 'hkrpg_cn', host: 'https://hkrpg-api.mihoyo.com', fallbackHosts: ['https://public-operation-hkrpg.mihoyo.com'], name: '星铁', source: 'hsr', official: '80823548', gid: 6 },
+  sr: { biz: 'hkrpg_cn', host: 'https://public-operation-hkrpg.mihoyo.com', fallbackHosts: ['https://hkrpg-api.mihoyo.com'], name: '星铁', source: 'hsr', official: '80823548', gid: 6 },
   zzz: { biz: 'nap_cn', host: 'https://public-operation-nap.mihoyo.com', name: '绝区零', source: 'zzz', official: '152039148', gid: 8 },
 }
 export const SEEN_TTL = 7 * 24 * 3600
@@ -144,7 +144,7 @@ const webHeaders = ck => ({
   'Accept-Language': 'zh-CN,zh;q=0.9',
 })
 
-// 网关冷却在本进程的账号/手动/自动任务间共用，到期后恢复原优先级。
+// 按游戏共享进程内冷却；HTTP 429 后尊重 Retry-After，不切换域名继续试探限流。
 const gatewayCooldowns = new Map()
 const exchangeHosts = g => [g.host, ...(g.fallbackHosts || [])]
 function gatewayError(failures) {
@@ -165,11 +165,11 @@ export async function redeemCode(game, role, ck, code) {
   const g = GAMES[game]
   const q = new URLSearchParams({ uid: String(role.game_uid), region: role.region, cdkey: code, game_biz: g.biz, lang: 'zh-cn' })
   const failures = []
+  if ((gatewayCooldowns.get(game) || 0) > Date.now()) {
+    failures.push({ kind: 'http', status: 429 })
+    throw gatewayError(failures)
+  }
   for (const host of exchangeHosts(g)) {
-    if ((gatewayCooldowns.get(host) || 0) > Date.now()) {
-      failures.push({ kind: 'http', status: 429 })
-      continue
-    }
     try {
       const data = await requestJson(`${host}/common/apicdkey/api/webExchangeCdkey?${q}`, { headers: webHeaders(ck) })
       if (!Number.isFinite(data.retcode)) throw requestError('invalid', '兑换结果缺少数值 retcode')
@@ -177,9 +177,13 @@ export async function redeemCode(game, role, ck, code) {
       globalThis.logger?.info?.(`[xhh-TL][兑换码] ${game}/${role.game_uid}/${code} @${host} retcode=${data.retcode} message=${String(data.message || '').slice(0,200)}`)
       return { retcode: data.retcode, msg: MESSAGES[data.retcode] || '兑换失败，请稍后再试' }
     } catch (error) {
-      if (error.status === 429) gatewayCooldowns.set(host, Date.now() + error.retryAfter)
       failures.push({ kind: error.kind || 'network', status: error.status })
       globalThis.logger?.warn?.(`[xhh-TL][兑换码] ${game} ${host} 不可用：${error.message}`)
+      if (error.status === 429) {
+        // 同一游戏的备用域名也属于同一兑换服务；收到限流后立即熔断，避免继续增加请求。
+        gatewayCooldowns.set(game, Date.now() + error.retryAfter)
+        break
+      }
     }
   }
   throw gatewayError(failures)

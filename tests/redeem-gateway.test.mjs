@@ -6,7 +6,7 @@ import crypto from 'node:crypto'
 const read = name => fs.readFileSync(new URL('../modules/redeem/files/'+name, import.meta.url), 'utf8').replace(/^import .*$/gm, '').replace(/export /g, '')
 const source = read('utils/redeemClient.js')+'\n'+read('apps/redeemCodes.js')+'\n({redeemCode,redeemCodes})'
 const SUBS = 'Yunzai:ycdk:auto:subs', SEEN = 'Yunzai:ycdk:auto:seen'
-const primary = 'hkrpg-api.mihoyo.com', fallback = 'public-operation-hkrpg.mihoyo.com'
+const primary = 'public-operation-hkrpg.mihoyo.com', fallback = 'hkrpg-api.mihoyo.com'
 function harness(responses = [], options = {}) {
   let now = 100000, enabled = true, current = true
   const requests = [], waits = [], values = new Map(), hashes = new Map()
@@ -53,6 +53,7 @@ for (const game of ['gs','sr','zzz']) test('成功请求保留角色/中文码/�
   const h=harness([],{game}),r=await h.direct('中文CODE')
   assert.equal(r.retcode,0);assert.equal(h.requests.length,1)
   const {url,request}=h.requests[0]
+  if(game==='sr')assert.equal(url.host,primary)
   assert.equal(url.searchParams.get('uid'),'100000001');assert.equal(url.searchParams.get('region'),'fixture_region')
   assert.equal(url.searchParams.get('cdkey'),'中文CODE');assert.equal(request.headers.Cookie,'cookie-fixture')
   assert.ok(request.headers['User-Agent']);assert.equal(request.redirect,'error');assert.ok(request.signal)
@@ -60,33 +61,33 @@ for (const game of ['gs','sr','zzz']) test('成功请求保留角色/中文码/�
 for (const retcode of [-2003,-2017,-2001,-1033,-1035,-100,-2016,999]) test('业务结果不触发备用重兑 '+retcode,async()=>{
   const h=harness([{retcode}]),r=await h.direct();assert.equal(r.retcode,retcode);assert.equal(h.requests.length,1)
 })
-test('429切换备用，后续码避开冷却网关，到期恢复主网关',async()=>{
-  const h=harness([{status:429}]);await h.direct();await h.direct('CODEB');h.advance(59000);await h.direct('CODEC');h.advance(1001);await h.direct('CODED')
-  assert.deepEqual(h.requests.map(x=>x.url.host),[primary,fallback,fallback,fallback,primary])
+test('429不切换备用域名，按游戏共享冷却，到期后才恢复主网关',async()=>{
+  const h=harness([{status:429}]);await assert.rejects(h.direct(),/HTTP 429/);await assert.rejects(h.direct('CODEB'),/HTTP 429/);h.advance(59000);await assert.rejects(h.direct('CODEC'),/HTTP 429/);h.advance(1001);await h.direct('CODED')
+  assert.deepEqual(h.requests.map(x=>x.url.host),[primary,primary])
 })
-test('Retry-After秒数决定冷却，不提前恢复',async()=>{
-  const h=harness([{status:429,headers:{'retry-after':'120'}}]);await h.direct();h.advance(61000);await h.direct();h.advance(60000);await h.direct()
-  assert.deepEqual(h.requests.map(x=>x.url.host),[primary,fallback,fallback,primary])
+test('Retry-After秒数决定游戏级冷却，不向备用域名试探',async()=>{
+  const h=harness([{status:429,headers:{'retry-after':'120'}}]);await assert.rejects(h.direct(),/HTTP 429/);h.advance(61000);await assert.rejects(h.direct(),/HTTP 429/);h.advance(60000);await h.direct()
+  assert.deepEqual(h.requests.map(x=>x.url.host),[primary,primary])
 })
-test('Retry-After支持HTTP日期',async()=>{
+test('Retry-After支持HTTP日期并阻止其他兑换码请求',async()=>{
   const h=harness([])
   const date=new Date(h.now()+90000).toUTCString()
-  const f=harness([{status:429,headers:{'retry-after':date}}]);await f.direct();f.advance(61000);await f.direct();f.advance(30000);await f.direct()
-  assert.deepEqual(f.requests.map(x=>x.url.host),[primary,fallback,fallback,primary])
+  const f=harness([{status:429,headers:{'retry-after':date}}]);await assert.rejects(f.direct(),/HTTP 429/);f.advance(61000);await assert.rejects(f.direct('CODEB'),/HTTP 429/);f.advance(30000);await f.direct()
+  assert.deepEqual(f.requests.map(x=>x.url.host),[primary,primary])
 })
-for(const value of ['invalid','0','-1'])test('无效Retry-After按60秒兜底 '+value,async()=>{
-  const h=harness([{status:429,headers:{'retry-after':value}}]);await h.direct();h.advance(59000);await h.direct();h.advance(1001);await h.direct()
-  assert.deepEqual(h.requests.map(x=>x.url.host),[primary,fallback,fallback,primary])
+for(const value of ['invalid','0','-1'])test('无效Retry-After按60秒游戏级冷却兜底 '+value,async()=>{
+  const h=harness([{status:429,headers:{'retry-after':value}}]);await assert.rejects(h.direct(),/HTTP 429/);h.advance(59000);await assert.rejects(h.direct(),/HTTP 429/);h.advance(1001);await h.direct()
+  assert.deepEqual(h.requests.map(x=>x.url.host),[primary,primary])
 })
 for(const reply of [{status:503},{jsonError:new SyntaxError('not json')},{throw:new Error('connection reset')},{throw:Object.assign(new Error('abort'),{name:'AbortError'})},{body:{message:'missing retcode'}},{body:[]}])test('非业务异常切换备用 '+JSON.stringify(reply),async()=>{
   const h=harness([reply]);assert.equal((await h.direct()).retcode,0);assert.deepEqual(h.requests.map(x=>x.url.host),[primary,fallback])
 })
 test('全部网关限流时明确原因，冷却期间不再发请求',async()=>{
   const h=harness([{status:429},{status:429}]);await assert.rejects(h.direct(),e=>e.code==='REDEEM_GATEWAY'&&/HTTP 429/.test(e.message))
-  await assert.rejects(h.direct(),/HTTP 429/);assert.equal(h.requests.length,2)
+  await assert.rejects(h.direct(),/HTTP 429/);assert.equal(h.requests.length,1)
 })
-test('429后备用非JSON仍保留限流原因',async()=>{
-  const h=harness([{status:429},{jsonError:new SyntaxError('not json')}]);await assert.rejects(h.direct(),/HTTP 429/)
+test('429立即熔断，不请求备用并保留限流原因',async()=>{
+  const h=harness([{status:429},{jsonError:new SyntaxError('not json')}]);await assert.rejects(h.direct(),/HTTP 429/);assert.deepEqual(h.requests.map(x=>x.url.host),[primary])
 })
 for(const [reply,message] of [[{status:503},/HTTP 503/],[{jsonError:new SyntaxError('not json')},/返回异常/],[{throw:new Error('reset')},/连接失败/],[{throw:Object.assign(new Error('abort'),{name:'AbortError'})},/超时/]])test('所有网关故障提示分类 '+message,async()=>{
   const h=harness([reply,reply]);await assert.rejects(h.direct(),e=>e.code==='REDEEM_GATEWAY'&&message.test(e.message))
@@ -94,7 +95,7 @@ for(const [reply,message] of [[{status:503},/HTTP 503/],[{jsonError:new SyntaxEr
 test('全网关故障暂停整批全部账号，不消耗业务次数并释放锁',async()=>{
   const accounts=[{uid:'100000001',ltuid:'101',ck:'account_id=101;cookie_token=fixture;'},{uid:'100000002',ltuid:'101',ck:'account_id=101;cookie_token=fixture;'}]
   const h=harness([{status:429},{status:429}],{accounts});const lines=await h.exchange()
-  assert.equal(h.requests.length,2);assert.equal(lines.length,1);assert.match(lines[0],/HTTP 429.*本批兑换已暂停/)
+  assert.equal(h.requests.length,1);assert.equal(lines.length,1);assert.match(lines[0],/HTTP 429.*本批兑换已暂停/)
   assert.equal([...h.values.keys()].filter(k=>k.endsWith(':CODEA')||k.endsWith(':CODEB')).length,0)
   assert.equal([...h.values.keys()].some(k=>k.includes(':lock:')),false)
 })
