@@ -26,6 +26,7 @@ export async function getAllSignOwners() {
 
 export async function discoverSignAccounts(user, { e, qq, seen = new Set(), current = () => true } = {}) {
   const games = { gs: [], sr: [], zzz: [], hyg: [], bh3: [] }, errors = []
+  const expiredQqs = new Set()
   for (const [ltuid, mys] of Object.entries(user.mysUsers || {})) {
     if (!current()) break
     if (mys?.type === 'hoyolab' || seen.has(String(ltuid))) continue
@@ -45,6 +46,7 @@ export async function discoverSignAccounts(user, { e, qq, seen = new Set(), curr
       if (!current()) break
       let res = await read(ck)
       if (current()) res = await retrySignCookie(res, { e, qq, uid: sourceUid, game: sourceGame, cookie: ck, retry: read, onSuccess: value => { ck = value } })
+      if (res?._xhhCkDeleted) expiredQqs.add(String(qq))
       if (Number(res?.retcode) !== 0 || !Array.isArray(res?.data?.list)) { errors.push('角色查询失败，请检查登录状态'); continue }
       const accountRoles = { gs: [], sr: [], zzz: [], hyg: [], bh3: [] }, roles = new Set()
       for (const role of res.data.list) {
@@ -64,5 +66,5 @@ export async function discoverSignAccounts(user, { e, qq, seen = new Set(), curr
       globalThis.logger?.warn?.('[xhh-TL][全部签到] 角色读取失败：' + (error?.name || 'Error'))
     }
   }
-  return { games, errors }
+  return { games, errors, expiredQqs: [...expiredQqs] }
 }

@@ -28,7 +28,7 @@ import { solveByLocalService } from './mysVerify.js'
 import { cookiePart } from './auth.js'
 import { createUser, getAliveMysIds, hasRuntimeBinding } from './userBind.js'
 import { getDeletedMap, fingerprintStoken, removeDeleted } from './deletedCk.js'
-import { getStokenCandidateFiles, getStokenDirs, config, resolveConfiguredPaths, DEFAULT_GSUID_DB_CANDIDATES } from './pluginConfig.js'
+import { getStokenCandidateFiles, getStokenDirs, config, pluginDir, resolveConfiguredPaths, DEFAULT_GSUID_DB_CANDIDATES } from './pluginConfig.js'
 import { withReadonlyDb, getSqliteDriver, sqliteUnavailableMessage } from './sqlite.js'
 
 const log = {
@@ -38,6 +38,50 @@ const log = {
 }
 
 const BBS_HOST = 'https://bbs-api.mihoyo.com'
+const EXPIRED_STOKEN_FILE = path.join(pluginDir, 'data', 'bbs_coin_expired_stokens.yaml')
+
+/** 只保存 stoken 指纹，不复制或暴露原始登录凭据。 */
+function readExpiredStokens() {
+  try {
+    if (!fs.existsSync(EXPIRED_STOKEN_FILE)) return {}
+    const data = YAML.parse(fs.readFileSync(EXPIRED_STOKEN_FILE, 'utf8'))
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('结构无效')
+    return data
+  } catch (error) {
+    log.error(`[xhh-TL][米游币] 读取失效凭据清单失败：${error?.name || 'Error'}`)
+    return null
+  }
+}
+
+function expiredTokenSet(data, qq, stuid) {
+  const value = data?.[String(qq)]?.[String(stuid)]
+  return new Set((Array.isArray(value) ? value : value ? [value] : []).map(String).filter(Boolean))
+}
+
+function persistExpiredStokens(qq, stuid, stokens) {
+  const data = readExpiredStokens()
+  if (!data) return false
+  const owner = String(qq || ''), id = String(stuid || '')
+  if (!owner || !id) return false
+  if (data[owner] != null && (typeof data[owner] !== 'object' || Array.isArray(data[owner]))) return false
+  data[owner] ||= {}
+  const fingerprints = expiredTokenSet(data, owner, id)
+  for (const token of stokens) {
+    const fingerprint = fingerprintStoken(token)
+    if (fingerprint) fingerprints.add(fingerprint)
+  }
+  if (!fingerprints.size) return false
+  data[owner][id] = [...fingerprints]
+  try {
+    fs.mkdirSync(path.dirname(EXPIRED_STOKEN_FILE), { recursive: true })
+    fs.writeFileSync(EXPIRED_STOKEN_FILE, YAML.stringify(data), { encoding: 'utf8', mode: 0o600 })
+    fs.chmodSync(EXPIRED_STOKEN_FILE, 0o600)
+    return true
+  } catch (error) {
+    log.error(`[xhh-TL][米游币] 保存失效凭据清单失败：${error?.name || 'Error'}`)
+    return false
+  }
+}
 
 /**
  * 盐与版本号必须成套，实测（2026-08）结论：
@@ -376,6 +420,35 @@ async function expiredMsg(stuid, cookies) {
   return (await expiredResult(stuid, cookies)).msg
 }
 
+/** 只有所有候选都经 passport 明确判死，才把这些 stoken 从后续签到候选中排除。 */
+async function expiredAccountResult(account, e, cookies) {
+  const status = await expiredResult(account.stuid, cookies)
+  if (status.authState !== 'expired') return status
+
+  const tokens = [...new Set(accountCandidates(account)
+    .map(candidate => cookiePart(candidate.cookie, 'stoken'))
+    .filter(Boolean))]
+  const owners = [...new Set((Array.isArray(account.owners) && account.owners.length
+    ? account.owners
+    : [account.ownerQq || e?.originalUserId || e?.user_id])
+    .map(value => String(value || '')).filter(Boolean))]
+  if (!tokens.length || !owners.length) return status
+
+  let saved = true
+  for (const qq of owners) {
+    if (!persistExpiredStokens(qq, account.stuid, tokens)) saved = false
+  }
+  if (!saved) {
+    return { ...status, cleanupFailed: true, msg: 'stoken 已确认失效，但清理记录未能保存，请重新【#扫码登录】' }
+  }
+  log.mark(`[xhh-TL][米游币] ${account.stuid} 的 ${tokens.length} 份确认失效 stoken 已从签到候选中清理`)
+  return {
+    ...status,
+    cleanedStokens: tokens.length,
+    msg: 'stoken 已确认失效，已从签到候选中清理，请重新【#扫码登录】',
+  }
+}
+
 /**
  * 跑一个米游社账号的米游币任务。
  * @param {object} account { stuid, cookie }
@@ -411,7 +484,7 @@ export async function runCoinTask(account, opts = {}) {
     // 定时场景（log:false + 汇总图无行则不发）会因此彻底静默，看着像「任务根本没跑」，故必须记一笔。
     if (isExpired(before.res)) {
       log.mark(`[xhh-TL][米游币] ${stuid} 查询任务态失败：stoken 失效`)
-      return { ...base, code: 'expired', ...await expiredResult(stuid, allCookies) }
+      return { ...base, code: 'expired', ...await expiredAccountResult(account, e, allCookies) }
     }
     log.mark(
       `[xhh-TL][米游币] ${stuid} 查询任务态失败：retcode=${before.res?.retcode} ${before.res?.message || ''}`,
@@ -505,7 +578,7 @@ export async function runCoinTask(account, opts = {}) {
   // 3) 复查今日收益
   // 中途失效就不复查了：这一发必然也是 -100，白白多一次请求
   if (diedMidway) {
-    return { ...base, code: 'expired', ...await expiredResult(stuid, allCookies) }
+    return { ...base, code: 'expired', ...await expiredAccountResult(account, e, allCookies) }
   }
   // ⚠️ 这里曾用「签到前后 total_points 之差」当收益，是错的 —— 米游社异步入账，
   //    签到回了 retcode=0 时余额还没加钱，差值恒 0（2026-10-14 实测：五个账号全部
@@ -658,41 +731,44 @@ async function readGsuidAccounts(qq) {
  * 枚举某 QQ 名下可做米游币任务的米游社账号（按 stuid 去重）。
  *
  * 米游币是「米游社账号」维度，不是游戏 UID 维度：同一账号下多个 UID 只做一次。
- * 存活判定与 auth.js:getstoken 同款：#删除ck 掉的账号判死，但若指纹变了（重新扫码）则自愈放行。
+ * 存活判定与 auth.js:getstoken 同款：解绑账号按绑定库过滤；确认失效的 stoken 仅按指纹从本任务候选中排除，新扫码凭据仍可用。
  *
  * @returns {Promise<Array<{stuid, cookie, alts}>>} alts = 同一账号的其它候选凭证
  */
-export async function listBbsAccounts(qq, e = null) {
+export async function listBbsAccounts(qq, e = null, userHint = null, bindHint = null) {
   const out = new Map() // stuid -> { stuid, cookie }
+  let user = userHint
+  const loadUser = async () => user || (user = await createUser(qq, e))
+  const expiredStokens = readExpiredStokens()
 
   // Runtime owns the account lifecycle when available. Keep yaml/gsuid as
   // stoken providers, but only for accounts still present in Runtime.
   let runtimeIds = null
   if (hasRuntimeBinding(e)) {
     try {
-      const runtimeUser = await createUser(qq, e)
+      const runtimeUser = await loadUser()
       runtimeIds = new Set(Object.keys(runtimeUser?.mysUsers || {}).map(String))
     } catch (_) {
       runtimeIds = new Set()
     }
   }
 
-  let bind = { hasRow: false, ids: new Set() }
-  try {
-    bind = await getAliveMysIds(qq)
-  } catch (_) {}
+  let bind = bindHint || { hasRow: false, ids: new Set() }
+  if (!bindHint) {
+    try {
+      bind = await getAliveMysIds(qq)
+    } catch (_) {}
+  }
 
   const deletedMap = getDeletedMap(qq)
   const isStillDeleted = (sid, curStoken) => {
     if (!sid || !(sid in deletedMap)) return false
     const oldFp = deletedMap[sid]
-    if (oldFp && curStoken) {
-      if (fingerprintStoken(curStoken) !== oldFp) {
-        removeDeleted(qq, [sid])
-        delete deletedMap[sid]
-        log.mark(`[xhh-TL][米游币] QQ ${qq} 账号 ${sid} 检测到重新登录，已恢复`)
-        return false
-      }
+    if (oldFp && curStoken && fingerprintStoken(curStoken) !== oldFp) {
+      removeDeleted(qq, [sid])
+      delete deletedMap[sid]
+      log.mark(`[xhh-TL][米游币] QQ ${qq} 账号 ${sid} 检测到重新登录，已恢复`)
+      return false
     }
     return true
   }
@@ -708,6 +784,7 @@ export async function listBbsAccounts(qq, e = null) {
     const sid = String(stuid || '')
     if (!sid || !stoken) return
     if (runtimeIds && !runtimeIds.has(sid)) return
+    if (expiredTokenSet(expiredStokens, qq, sid).has(fingerprintStoken(stoken))) return
     if (isStillDeleted(sid, stoken)) return
     if (bind.hasRow && !bind.ids.has(sid)) return
     let cookie = `stuid=${sid};stoken=${stoken};`
@@ -752,8 +829,8 @@ export async function listBbsAccounts(qq, e = null) {
 
   // 2) 绑定库兜底：部分账号 stoken 存在 mysUsers 字段或拼在 ck 里
   try {
-    const user = await createUser(qq, e)
-    for (const [ltuid, mys] of Object.entries(user?.mysUsers || {})) {
+    const boundUser = await loadUser()
+    for (const [ltuid, mys] of Object.entries(boundUser?.mysUsers || {})) {
       const ck = mys?.ck || ''
       const stoken = typeof mys?.stoken === 'string' && mys.stoken ? mys.stoken : cookiePart(ck, 'stoken')
       if (!stoken) continue

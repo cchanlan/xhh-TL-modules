@@ -11,16 +11,16 @@ const strip=s=>s.replace(/^import .*$/gm,'').replace(/^export default .*$/gm,'')
 const ck='account_id=11;cookie_token=fixture', role={game_biz:'hk4e_cn',game_uid:'1001',region:'cn_gf01'}
 function harness(t,extra={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'all-sign-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
- const replies=[],calls=[],reports=[],settings={};let current=true
+ const replies=[],calls=[],reports=[],privateMessages=[],settings={};let current=true
  const user={qq:'owner',mysUsers:{11:{ck,uids:{gs:['1001']}}}}
  const ctx={signTargetLabel:()=> '开启计划的群',replyImage:async(e,image)=>e.reply(image),pushSignSummary:async info=>{if(info.current()&&(!info.image||info.supplement))replies.push(info.text)},signCookieFor:(u,id)=>{const a=u?.mysUsers?.[id];return a&&a.type!=='hoyolab'&&a.ck&&new RegExp('(?:account_id|ltuid)(?:_v2)?='+id+'(?:;|$)').test(a.ck)&&/cookie_token(?:_v2)?=/.test(a.ck)?a.ck:''},console,fs,path,process,AbortSignal,pluginDir:dir,config:()=>settings,logger:{error(){},warn(){},debug(){},mark(){}},setTimeout:fn=>{fn();return 0},plugin:class{constructor(o){Object.assign(this,o)}},Runtime:class{},guardModule(){},quoteEnabled:()=>false,moment:()=>({format:()=>''}),taskIsCurrent:()=>current,
  subscriptionRoute:e=>({bot:e.self_id,group:e.group_id,user:e.user_id,account:e.user_id,revision:'r'}),subscriptionMatches:(a,b)=>JSON.stringify(a)===JSON.stringify(b),canChangeSubscription:()=>true,ownsSubscription:()=>true,
- scheduledEvent:(qq,g,r)=>({user_id:r.user||qq,originalUserId:r.account||qq,group_id:g,self_id:r.bot}),deliveryGroup:()=>({group:{sendMsg:async m=>replies.push(m)}}),
+ scheduledEvent:(qq,g,r)=>({user_id:r.user||qq,originalUserId:r.account||qq,group_id:g,self_id:r.bot}),deliveryGroup:()=>({group:{sendMsg:async m=>replies.push(m)}}),protocolId:id=>/^\d+$/.test(String(id))?Number(id):String(id),resolveDeliveryBot:()=>({pickFriend:id=>({sendMsg:async text=>{privateMessages.push({id,text});return {message_id:'private-test'}}})}),deliveryRejected:()=>false,
  createUser:async(q,e)=>{calls.push({q,e});return user},hasRuntimeBinding:()=>true,getServer:()=> 'cn_gf01',getSignAccounts:()=>[{uid:'1001',ltuid:'11',ck}],getHygSignAccounts:async()=>({accounts:[],errors:[]}),getAllSignOwners:async()=>['owner','duplicate'],discoverSignAccounts:async(u,{seen})=>{const games={gs:[],sr:[],zzz:[],hyg:[]};if(!seen.has('11'))games.gs.push({uid:'1001',region:'cn_gf01',ltuid:'11',ck});seen.add('11');return {games,errors:[]}},signOne:async(uid,c,g)=>{calls.push({sign:uid,g});return {uid,code:'ok',game:g}},GAME_LABEL:{gs:'原神',sr:'星铁',zzz:'绝区零',hyg:'星布谷地'},...extra}
  vm.createContext(ctx);vm.runInContext(strip(read('apps/autoSign.js'))+';globalThis.app=new autoSign();',ctx)
  ctx.app.buildReport=async agg=>{reports.push({agg});return 'image'}
  const e={user_id:'master',self_id:'bot',group_id:'group',isMaster:true,isGroup:true,reply:async m=>replies.push(m)}
- return {ctx,app:ctx.app,dir,e,replies,calls,reports,settings,stop:()=>{current=false},file:path.join(dir,'data/auto_sign.json')}
+ return {ctx,app:ctx.app,dir,e,replies,calls,reports,privateMessages,settings,stop:()=>{current=false},file:path.join(dir,'data/auto_sign.json')}
 }
 function helper(t,extra={}){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'all-accounts-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
@@ -39,6 +39,13 @@ test('空存活账号不会从旧记录或他人CK补签到',async t=>{const h=h
 test('凭据属主冲突拒绝请求、国际服不混入',async t=>{const h=helper(t);const out=await h.discoverSignAccounts({mysUsers:{22:{ck},33:{ck,type:'hoyolab'}}});assert.equal(h.calls.length,0);assert.equal(out.errors.length,1)})
 test('接口错误与非法角色信息保留失败且不产生部分签到',async t=>{for(const list of [null,[role,{...role,game_uid:'bad'}]]){const h=helper(t,{fetch:async()=>({ok:true,json:async()=>({retcode:0,data:{list}})})});const out=await h.discoverSignAccounts({mysUsers:{11:{ck}}});assert.equal(out.errors.length,1);assert.equal(out.games.gs.length,0)}})
 test('数据库与stoken目录合并属主，忽略目录及其他文件',async t=>{const h=helper(t,{queryAll:async()=>[{id:'u1'},{id:'u2'}]});fs.mkdirSync(path.join(h.dir,'data/db'),{recursive:true});fs.writeFileSync(path.join(h.dir,'data/db/data.db'),'');const d=path.join(h.dir,'tokens');fs.mkdirSync(d);fs.writeFileSync(path.join(d,'u2.yaml'),'');fs.writeFileSync(path.join(d,'u3.yaml'),'');fs.mkdirSync(path.join(d,'ignored.yaml'));h.ctx.getStokenDirs=()=>[d];assert.equal(JSON.stringify(await h.getAllSignOwners()),JSON.stringify(['u1','u2','u3']))})
+test('发现接口确认 CK 已失效时标记对应属主 QQ',async t=>{
+ const h=helper(t,{fetch:async()=>({ok:true,json:async()=>({retcode:-100,message:'login expired'})}),retrySignCookie:async r=>({...r,_xhhCkDeleted:true})})
+ const result=await h.discoverSignAccounts({mysUsers:{11:{ck,uids:{gs:['1001']}}}},{qq:'123456789'})
+ assert.equal(JSON.stringify(result.expiredQqs),JSON.stringify(['123456789']))
+ assert.equal(result.errors.length,1)
+})
+
 test('数据库不可读明确失败，不把旧yaml当完整账号列表',async t=>{const h=helper(t,{queryAll:async()=>null});fs.mkdirSync(path.join(h.dir,'data/db'),{recursive:true});fs.writeFileSync(path.join(h.dir,'data/db/data.db'),'');await assert.rejects(h.getAllSignOwners,/无法读取/)})
 test('旧个人订阅加载时清空且不自动开启全量',async t=>{const h=harness(t);fs.mkdirSync(path.dirname(h.file));fs.writeFileSync(h.file,JSON.stringify({gs:{q:{group:'old'}},sr:{s:{group:'old'}},zzz:{z:{group:'old'}},hyg:{h:{group:'old'}}}));await h.app.runAll();assert.deepEqual(JSON.parse(fs.readFileSync(h.file)),{all:{}});assert.equal(h.calls.length,0)})
 test('清理旧记录不删除新全量开关，重建仍可执行',async t=>{const h=harness(t);await h.app.onAll(h.e);const data=JSON.parse(fs.readFileSync(h.file));data.gs={q:{group:'old'}};fs.writeFileSync(h.file,JSON.stringify(data));vm.runInContext('globalThis.app=new autoSign();',h.ctx);await h.ctx.app.listSubs(h.e);assert.match(h.replies.at(-1),/已开启/);assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(h.file))),['all']);await h.ctx.app.offAll(h.e);await h.ctx.app.runAll();assert.equal(h.calls.length,0)})
@@ -79,6 +86,38 @@ test('手动全部游戏签到仅回复发起会话，名单不触发主动推�
  await h.app.signAll({...h.e,isMaster:false,user_id:'member'})
  assert.equal(h.reports.length,1);assert.ok(h.replies.includes('image'))
 })
+test('全部游戏失效 QQ 只私发给计划发起人，不泄露到群汇总',async t=>{
+ const pushes=[]
+ const h=harness(t,{
+  getAllSignOwners:async()=>['123456789'],
+  discoverSignAccounts:async()=>({games:{gs:[{uid:'1001',region:'cn_gf01',ltuid:'11',ck}],sr:[],zzz:[],hyg:[],bh3:[]},errors:[],expiredQqs:['123456789']}),
+  signOne:async(uid,c,g)=>({uid,code:'expired',game:g,msg:'已失效'}),
+  pushSignSummary:async info=>pushes.push(info),
+ })
+ h.e.user_id='openid.owner.fixture'
+ await h.app.onAll(h.e);await h.app.runAll()
+ assert.equal(h.privateMessages.length,1)
+ assert.equal(h.privateMessages[0].id,'openid.owner.fixture')
+ assert.match(h.privateMessages[0].text,/QQ：123456789/)
+ assert.doesNotMatch(pushes[0].text,/123456789/)
+ assert.equal(pushes[0].image,'image')
+})
+
+test('主人私聊投递失败时也不把失效 QQ 回退发到群里',async t=>{
+ const pushes=[]
+ const h=harness(t,{
+  getAllSignOwners:async()=>['123456789'],
+  discoverSignAccounts:async()=>({games:{gs:[{uid:'1001',region:'cn_gf01',ltuid:'11',ck}],sr:[],zzz:[],hyg:[],bh3:[]},errors:[],expiredQqs:[]}),
+  signOne:async(uid,c,g)=>({uid,code:'expired',game:g}),
+  resolveDeliveryBot:()=>{throw new Error('private unavailable')},
+  pushSignSummary:async info=>pushes.push(info),
+ })
+ await h.app.onAll(h.e);await h.app.runAll()
+ assert.equal(h.privateMessages.length,0)
+ assert.doesNotMatch(pushes[0].text,/123456789/)
+ assert.match(pushes[0].text,/私聊发送未成功/)
+})
+
 test('定时签到每轮仅渲染一次，传递游戏独立名单键和原计划',async t=>{
  const pushes=[],h=harness(t,{pushSignSummary:async info=>pushes.push(info)})
  await h.app.onAll(h.e);await h.app.runAll()

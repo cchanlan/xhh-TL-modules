@@ -1,5 +1,5 @@
 import { taskIsCurrent } from '../utils/taskLifecycle.js'
-import { subscriptionRoute, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
+import { protocolId, resolveDeliveryBot, subscriptionRoute, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
 /** 米游社签到：保留个人手动签到，主人统一管理全部 CK 的每日自动签到。
  * #全部游戏签到（群友仅本人；主人bot全部账号），#开启全部游戏签到 / #关闭全部游戏签到（仅主人）
  * #原神签到 / #星铁签到 / #绝区零签到 / #星布谷地签到 / #崩坏3签到（个人手动）
@@ -22,6 +22,7 @@ import { signOne, GAME_LABEL } from '../utils/signClient.js'
 import { config, pluginDir, toFileUrl, toDataUrl } from '../utils/pluginConfig.js'
 import { signTargetLabel, pushSignSummary } from '../utils/signPush.js'
 import { quoteEnabled, replyImage } from '../utils/replyHelper.js'
+import { deliveryRejected } from '../utils/qqbotImage.js'
 import { renderTpl } from '../utils/render.js'
 import { guardModule } from '../utils/modules.js'
 
@@ -175,7 +176,7 @@ export class autoSign extends plugin {
     const current = () => taskIsCurrent() && config().auto_sign_enable !== false && (manual || subscriptionMatches(loadSubs().all[route.bot], route))
     const agg = { games: {} }
     for (const game of GAMES) agg.games[game] = { ok: 0, already: 0, expired: 0, fail: 0 }
-    const start = Date.now(), seen = new Set(), roles = new Set()
+    const start = Date.now(), seen = new Set(), roles = new Set(), expiredQqs = new Set()
     let readErrors = 0
     const owners = personalOwner === null ? await getAllSignOwners() : [String(personalOwner)]
     for (const qq of owners) {
@@ -186,6 +187,7 @@ export class autoSign extends plugin {
         const user = await createUser(qq, event)
         const found = await discoverSignAccounts(user, { e: event, qq, seen, current })
         readErrors += found.errors.length
+        for (const expiredQq of found.expiredQqs || []) expiredQqs.add(String(expiredQq))
         for (const game of GAMES) {
           if (!current()) break
           const accounts = (found.games[game] || []).filter(a => {
@@ -195,7 +197,10 @@ export class autoSign extends plugin {
           })
           if (!accounts.length) continue
           const results = await this.signUserGame(event, qq, game, null, { user, found: { accounts, errors: [] }, current, cache })
-          for (const result of results) this._tally(agg.games[game], result.code)
+          for (const result of results) {
+            this._tally(agg.games[game], result.code)
+            if (result.code === 'expired') expiredQqs.add(String(qq))
+          }
         }
       } catch (error) {
         readErrors++
@@ -205,7 +210,14 @@ export class autoSign extends plugin {
     if (!current()) return
     const count = Object.values(agg.games).reduce((n, b) => n + b.ok + b.already + b.expired + b.fail, 0)
     const failed = Object.values(agg.games).reduce((n, b) => n + b.expired + b.fail, 0)
-    const text = (count ? '全部游戏签到完成：成功 ' + (count - failed) + '，失败 ' + failed + '。' : '本轮没有可签到的游戏角色。') + (readErrors ? '有 ' + readErrors + ' 项账号或角色读取失败，请检查登录状态后重试。' : (!count ? '请先扫码登录并确认账号下有支持的游戏角色。' : ''))
+    const expiredOwners = [...expiredQqs].filter(Boolean).sort()
+    let ownerQqsSubmitted = true
+    if (expiredOwners.length) ownerQqsSubmitted = await this._sendExpiredOwnerQqs(route, expiredOwners, current)
+    if (!current()) return
+    const ownerDetailStatus = expiredOwners.length
+      ? ownerQqsSubmitted ? '失效 QQ 清单私聊发送请求已提交给主人。' : '失效 QQ 清单私聊发送未成功，请检查主人好友和投递能力。'
+      : ''
+    const text = (count ? '全部游戏签到完成：成功 ' + (count - failed) + '，失败 ' + failed + '。' : '本轮没有可签到的游戏角色。') + (readErrors ? '有 ' + readErrors + ' 项账号或角色读取失败，请检查登录状态后重试。' : (!count ? '请先扫码登录并确认账号下有支持的游戏角色。' : '')) + ownerDetailStatus
     const image = await this.buildReport(agg, this._fmtCost(Date.now() - start)).catch(error => {
       logger?.error?.('[xhh-TL][自动签到] 汇总渲染失败：' + error.name)
     })
@@ -216,10 +228,30 @@ export class autoSign extends plugin {
         try { sent = (await replyImage(manual, image, quoteEnabled())) !== false }
         catch (error) { logger?.warn?.('[xhh-TL][自动签到] 手动汇总图回复失败：' + error.name) }
       }
-      if (!sent || readErrors) await manual.reply(text, quoteEnabled())
+      if (!sent || readErrors || !ownerQqsSubmitted) await manual.reply(text, quoteEnabled())
       return
     }
-    await pushSignSummary({key:'auto_sign_push_targets', route, current, image, text, supplement:readErrors > 0})
+    await pushSignSummary({key:'auto_sign_push_targets', route, current, image, text, supplement:readErrors > 0 || (expiredOwners.length > 0 && !ownerQqsSubmitted)})
+  }
+
+  /** 登录失效的属主 QQ 只私发给开启计划/发起全量任务的人，不放进群汇总。 */
+  async _sendExpiredOwnerQqs(route, expiredQqs, current) {
+    const recipient = String(route?.account || route?.user || '')
+    if (!recipient || !route?.bot || !taskIsCurrent() || !current()) return false
+    try {
+      const bot = resolveDeliveryBot(route.bot, route.group)
+      const friend = await bot.pickFriend?.(protocolId(recipient))
+      if (typeof friend?.sendMsg !== 'function') throw new Error('主人私聊不可用')
+      const text = `全部游戏签到发现登录凭据失效，请对应账号重新扫码登录：\n${expiredQqs.map(qq => `QQ：${qq}`).join('\n')}`
+      if (!taskIsCurrent() || !current()) return false
+      const receipt = await friend.sendMsg(text)
+      if (deliveryRejected(receipt)) throw new Error('主人私聊发送失败')
+      logger?.mark?.(`[xhh-TL][自动签到] 已提交 ${expiredQqs.length} 个失效账号 QQ 的主人私聊发送请求`)
+      return true
+    } catch (error) {
+      logger?.warn?.(`[xhh-TL][自动签到] 失效账号 QQ 私发失败：${error?.name || 'Error'}`)
+      return false
+    }
   }
 
   _disabled(e) {

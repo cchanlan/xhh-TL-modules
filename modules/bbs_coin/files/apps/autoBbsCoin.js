@@ -1,5 +1,5 @@
 import { taskIsCurrent } from '../utils/taskLifecycle.js'
-import { subscriptionRoute, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
+import { protocolId, resolveDeliveryBot, subscriptionRoute, scheduledEvent, subscriptionMatches } from '../utils/delivery.js'
 /** 米游币全量自动任务：主人 #开启全部米游币签到 / #关闭全部米游币签到。
  * 每天默认02:00读取全部存活账号；移除旧个人自动订阅。
  * #米游币签到 / #米游币任务：群友只处理本人账号，机器人主人处理 bot 全部账号；
@@ -13,10 +13,11 @@ import moment from 'moment'
 import plugin from '../../../lib/plugins/plugin.js'
 import Runtime from '../../../lib/plugins/runtime.js'
 import { runCoinTask, queryCoin, listBbsAccounts, listBbsOwners, FORUMS } from '../utils/bbsCoinClient.js'
-import { createUser } from '../utils/userBind.js'
+import { createUser, getAliveMysIds } from '../utils/userBind.js'
 import { signCookieFor, checkSignCookie, retrySignCookie } from '../utils/signCookieLifecycle.js'
 import { signTargetLabel, pushSignSummary } from '../utils/signPush.js'
 import { quoteEnabled, replyImage } from '../utils/replyHelper.js'
+import { deliveryRejected } from '../utils/qqbotImage.js'
 import { renderTpl } from '../utils/render.js'
 import {
   config,
@@ -225,7 +226,7 @@ export class autoBbsCoin extends plugin {
 
   async _runNowInner(e) {
     const user = await createUser(e.user_id, e)
-    const accounts = (await listBbsAccounts(e.user_id, e)).filter(account => signCookieFor(user, account.stuid))
+    const accounts = (await listBbsAccounts(e.user_id, e, user)).filter(account => signCookieFor(user, account.stuid))
     if (!accounts.length) {
       e.reply(
         '没有可用的米游社账号，请先【#扫码登录】~',
@@ -279,7 +280,7 @@ export class autoBbsCoin extends plugin {
           const recovered = await retrySignCookie({ retcode: -100, message: '登录状态失效' }, {
             e, qq, cookie: status.cookie,
             retry: async () => {
-              const fresh = (await listBbsAccounts(qq, e)).find(account => String(account.stuid) === String(acc.stuid))
+              const fresh = (await listBbsAccounts(qq, e, user)).find(account => String(account.stuid) === String(acc.stuid))
               if (!fresh) return { retcode: 1, message: '暂无社区任务凭据' }
               after = await runCoinTask(fresh, { games, e })
               return after.code === 'ok' || after.code === 'done' ? { retcode: 0 }
@@ -318,21 +319,28 @@ export class autoBbsCoin extends plugin {
     // 手动全量不依赖自动计划记录，但仍受模块开关和热重载约束。
     const current = () => taskIsCurrent() && config().bbs_coin_enable !== false && (!!manual || subscriptionMatches(loadSubs().all[route.bot], route))
     const games = resolveGames(), start = Date.now(), accounts = new Map(), missing = new Map()
-    const agg = { participants: new Set(), gained: 0, totalCoin: 0, failed: 0, pending: 0, signedAcc: 0, alreadyAcc: 0, missing: 0, readErrors: 0, rows: {} }
+    const agg = { participants: new Set(), gained: 0, totalCoin: 0, failed: 0, pending: 0, signedAcc: 0, alreadyAcc: 0, missing: 0, readErrors: 0, cleanedStokens: 0, rows: {} }
     for (const game of games) agg.rows[game] = { signed: 0, err: 0 }
     for (const qq of await listBbsOwners()) {
       if (!current()) return
       try {
+        // Users.ltuids is authoritative for unbinds. Skip orphan-only owners before
+        // loading stoken YAML, and reuse the same snapshot in account discovery.
+        let binding = null
+        try { binding = await getAliveMysIds(qq) } catch (_) {}
+        if (binding?.hasRow && !binding.ids?.size) continue
         const event = this.makeFakeE(qq, route.group, { ...route, user: qq, account: qq })
         const user = await createUser(qq, event)
         for (const [id, mys] of Object.entries(user.mysUsers || {})) {
           if (signCookieFor(user, id)) missing.set(String(id), qq)
         }
-        for (const acc of await listBbsAccounts(qq, event)) {
+        for (const acc of await listBbsAccounts(qq, event, user, binding)) {
           if (!signCookieFor(user, acc.stuid)) continue
           const id = String(acc.stuid), prior = accounts.get(id)
-          if (!prior) accounts.set(id, { account: { ...acc, ownerQq: String(qq), alts: [...(acc.alts || [])] }, event, qq })
+          if (!prior) accounts.set(id, { account: { ...acc, ownerQq: String(qq), owners: [String(qq)], alts: [...(acc.alts || [])] }, event, qq })
           else {
+            prior.account.owners ||= [String(prior.account.ownerQq || prior.qq)].filter(Boolean)
+            if (!prior.account.owners.includes(String(qq))) prior.account.owners.push(String(qq))
             const cookies = new Set([prior.account.cookie, ...prior.account.alts.map(a => a.cookie)])
             for (const candidate of [acc, ...(acc.alts || [])]) if (!cookies.has(candidate.cookie)) {
               const { alts, ...credential } = candidate
@@ -355,7 +363,13 @@ export class autoBbsCoin extends plugin {
       this._tallyCoin(agg, result)
     }
     if (!current()) return
-    const text = (manual ? '全部账号米游币签到完成：新签到 ' : '全部米游币签到完成：新签到 ') + agg.signedAcc + '，已完成 ' + agg.alreadyAcc + '，失败 ' + agg.failed + '；缺少登录凭据 ' + agg.missing + '，账号读取失败 ' + agg.readErrors + '。'
+    let ownerNoticeSubmitted = true
+    if (!manual && agg.cleanedStokens) ownerNoticeSubmitted = await this._notifyOwnerCredentialCleanup(route, agg.cleanedStokens, current)
+    if (!current()) return
+    const ownerNotice = !manual && agg.cleanedStokens
+      ? ownerNoticeSubmitted ? '失效凭据清理提示私聊发送请求已提交给主人。' : '失效凭据清理提示私聊发送未成功，请检查主人好友和投递能力。'
+      : ''
+    const text = (manual ? '全部账号米游币签到完成：新签到 ' : '全部米游币签到完成：新签到 ') + agg.signedAcc + '，已完成 ' + agg.alreadyAcc + '，失败 ' + agg.failed + (agg.cleanedStokens ? '；已清理失效 stoken ' + agg.cleanedStokens + ' 份' : '') + '；缺少登录凭据 ' + agg.missing + '，账号读取失败 ' + agg.readErrors + '。' + ownerNotice
     const image = await this.buildReport(agg, games, this._fmtCost(Date.now() - start)).catch(error => {
       logger?.error?.('[xhh-TL][米游币] 汇总渲染失败：' + error.name)
     })
@@ -368,7 +382,27 @@ export class autoBbsCoin extends plugin {
       if (!sent || agg.readErrors) await manual.reply(text, quoteEnabled())
       return
     }
-    await pushSignSummary({key:'bbs_coin_push_targets', route, current, image, text})
+    await pushSignSummary({key:'bbs_coin_push_targets', route, current, image, text, supplement: !ownerNoticeSubmitted && agg.cleanedStokens > 0})
+  }
+
+  /** 定时清理失效 stoken 后，仅把状态私聊给主人；不将凭据或账号号回退到群。 */
+  async _notifyOwnerCredentialCleanup(route, count, current) {
+    const recipient = String(route?.account || route?.user || '')
+    if (!recipient || !route?.bot || !taskIsCurrent() || !current()) return false
+    try {
+      const bot = resolveDeliveryBot(route.bot, route.group)
+      const friend = await bot.pickFriend?.(protocolId(recipient))
+      if (typeof friend?.sendMsg !== 'function') throw new Error('主人私聊不可用')
+      const text = `米游币签到已清理 ${count} 份确认失效的 stoken，后续不再反复尝试；对应账号需重新扫码登录。`
+      if (!taskIsCurrent() || !current()) return false
+      const receipt = await friend.sendMsg(text)
+      if (deliveryRejected(receipt)) throw new Error('主人私聊发送失败')
+      logger?.mark?.('[xhh-TL][米游币] 已提交失效 stoken 清理提示给主人私聊')
+      return true
+    } catch (error) {
+      logger?.warn?.(`[xhh-TL][米游币] 失效 stoken 清理提示私发失败：${error?.name || 'Error'}`)
+      return false
+    }
   }
 
   _tallyCoin(agg, r) {
@@ -382,6 +416,7 @@ export class autoBbsCoin extends plugin {
       else if ((r.rows || []).some((x) => x.already)) agg.alreadyAcc++
     } else {
       agg.failed++
+      agg.cleanedStokens += Number(r.cleanedStokens || 0)
       logger?.mark?.(`[xhh-TL][米游币] ${r.stuid} 失败(${r.code})：${r.msg || '未知'}`)
     }
     for (const row of r.rows || []) {
@@ -444,6 +479,9 @@ export class autoBbsCoin extends plugin {
       }
     }
 
+    if (agg.cleanedStokens) {
+      note = `${agg.cleanedStokens} 份确认失效的 stoken 已从签到候选中清理，请本人重新扫码登录`
+    }
     if (agg.missing) note += (note ? '；' : '') + agg.missing + ' 个账号缺少米游币登录凭据，请本人扫码登录'
     if (agg.readErrors) note += (note ? '；' : '') + agg.readErrors + ' 项账号读取失败，请稍后重试'
 
