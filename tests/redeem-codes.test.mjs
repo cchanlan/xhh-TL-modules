@@ -6,26 +6,27 @@ import crypto from 'node:crypto'
 const root = new URL('../', import.meta.url)
 const read = file => fs.readFileSync(new URL(file, root), 'utf8')
 const clientSource = read('modules/redeem/files/utils/redeemClient.js').replace(/^import .*$/gm, '').replace(/export /g, '')
-const appSource = read('modules/redeem/files/apps/redeemCodes.js').replace(/^import .*$/gm, '').replace(/export /g, '')
+const appSource = read('modules/redeem/files/apps/redeemCodes.js').replace(/^import .*$/gm, '').replace(/export /g, '').replace("const { redeemStarRailViaGameApi } = await import('../../genshin/model/starRailRedeemClient.js')", 'const redeemStarRailViaGameApi = globalThis.redeemStarRailViaGameApi')
 const sample = ['她所眷爱的世界', '冰之女皇安娜丝塔夏', '冬日待家达妮卡']
-function harness(retcodes = []) {
-  const requests = [], replies = [], waits = [], store = new Map()
+function harness(retcodes = [], options = {}) {
+  const requests = [], replies = [], waits = [], logs = [], starRailCalls = [], store = new Map()
   let now = 100000
-  const context = vm.createContext({ URLSearchParams, AbortController, crypto,
+  const context = vm.createContext({ URLSearchParams, AbortController, crypto, Buffer,
     Date: class extends Date { static now() { return now } },
     setTimeout: (fn, delay) => { if (delay !== 20000) { waits.push(delay); now += delay; queueMicrotask(fn) } return 1 }, clearTimeout() {},
-    fetch: async (url, options) => { const u = new URL(url); requests.push({ url: u, options }); return { ok: true, json: async () => u.pathname.includes('getUserGameRoles') ? { retcode: 0, data: { list: [{ game_biz: 'hk4e_cn', game_uid: '100000001', region: 'cn_gf01' }] } } : { retcode: retcodes.shift() ?? 0, message: 'OK' } } },
+    fetch: async (url, options) => { const u = new URL(url); requests.push({ url: u, options }); return { ok: true, json: async () => u.pathname.includes('getUserGameRoles') ? { retcode: 0, data: { list: [{ game_biz: u.searchParams.get('game_biz'), game_uid: '100000001', region: u.searchParams.get('game_biz') === 'hkrpg_cn' ? 'prod_gf_cn' : 'cn_gf01' }] } } : { retcode: retcodes.shift() ?? 0, message: 'OK' } } },
     plugin: class { constructor(options) { Object.assign(this, options) } },
+    redeemStarRailViaGameApi: async args => { starRailCalls.push(args); if (options.starRailError) throw options.starRailError(args); return options.starRailResult || { retcode: -1035, msg: '系统繁忙，请稍后再试(错误码 -1035)' } },
     Runtime: class {}, taskIsCurrent: () => true, isModuleEnabled: () => true, quoteEnabled: () => false,
     createUser: async () => ({ qq: 'owner' }), hasRuntimeBinding: () => true,
     getSignAccounts: () => [{ uid: '100000001', ltuid: '101', ck: 'account_id=101;cookie_token=fixture;' }],
     cookiePart: (s, k) => new RegExp('(?:^|;)'+k+'=([^;]+)').exec(s)?.[1] || '',
-    findStokenEntry: () => null, stokenToCookie: async () => '', logger: { info() {}, warn() {}, error() {} },
+    findStokenEntry: () => null, stokenToCookie: async () => '', logger: { info(...a) { logs.push(a.join(' ')) }, warn(...a) { logs.push(a.join(' ')) }, error(...a) { logs.push(a.join(' ')) } },
     redis: { get: async k => store.get(k), set: async (k, v, options) => { if (options?.NX && store.has(k)) return null; store.set(k, v); return 'OK' }, eval: async (_, { keys, arguments: args }) => { if (store.get(keys[0]) === args[0]) store.delete(keys[0]) }, hGet: async () => null },
   })
-  const api = vm.runInContext(clientSource+'\n'+appSource+'\n({parseCommand,normalizeCodes,redeemCode,COMMAND_REG,redeemCodes})', context)
+  const api = vm.runInContext(clientSource+'\n'+appSource+'\n({parseCommand,normalizeCodes,redeemCode,digestRedeemCode,redactRedeemSecrets,COMMAND_REG,redeemCodes})', context)
   const event = msg => ({ msg, user_id: 'owner', self_id: 'bot', runtime: { ready: async () => {} }, reply: async msg => replies.push(msg) })
-  return { api, requests, replies, waits, store, event }
+  return { api, requests, replies, waits, store, logs, starRailCalls, event }
 }
 const plain = value => JSON.parse(JSON.stringify(value))
 for (const [prefix, game] of [['#','gs'],['*','sr'],['%','zzz'],['#原神','gs'],['#星铁','sr'],['#绝区零','zzz']]) {
@@ -75,7 +76,7 @@ test('完整handler串行兑换三个中文码，逐码结果及冷却均保留'
   assert.equal(exchanges.every(x=>x.url.searchParams.get('uid')==='100000001'), true)
   assert.deepEqual(h.waits, [6500,6500])
   assert.match(h.replies[0], /共3个/)
-  for (const code of sample) assert.ok(h.replies[1].includes(code+'：兑换成功'))
+  for (const code of sample) assert.ok(h.replies[1].includes('兑换请求：兑换成功'))
   assert.equal([...h.store.keys()].some(k=>k.includes(':lock:')), false)
 })
 test('无效或已用码继续兑换后续码', async () => {
@@ -94,6 +95,44 @@ for (const game of ['gs','sr','zzz']) test('官方请求URL无损传递中文 '+
   const h=harness()
   await h.api.redeemCode(game, {game_uid:'100000001',region:'test'},'fixture',sample[0])
   assert.equal(h.requests[0].url.searchParams.get('cdkey'),sample[0])
+})
+
+test('星铁兑换走独立游戏API，-1035只保存HMAC摘要并保持可重试', async () => {
+  const h = harness(), code = 'Q7M4X9K2P6LW'
+  await new h.api.redeemCodes().handle(h.event('*使用兑换码 ' + code))
+  assert.equal(h.starRailCalls.length, 1)
+  assert.equal(h.starRailCalls[0].code, code)
+  assert.match(h.starRailCalls[0].codeDigest, /^[a-f0-9]{64}$/)
+  assert.equal(h.requests.some(x => x.url.pathname.includes('webExchangeCdkey') || x.url.pathname.endsWith('exchangeCdkey')), false)
+  assert.ok(![...h.store.keys()].some(key => key.includes(code)))
+  const persisted = JSON.stringify([...h.store.entries()])
+  assert.ok(!persisted.includes(code))
+  assert.ok(!persisted.includes('authkey='))
+  const state = [...h.store.entries()].find(([key]) => key.includes(':sr:100000001:'))
+  assert.ok(state)
+  assert.equal(JSON.parse(state[1]).done, false)
+  assert.equal(JSON.parse(state[1]).retcode, -1035)
+  assert.equal(JSON.parse(state[1]).attempts, 1)
+  assert.ok(!h.replies.join(' ').includes(code))
+  assert.ok(!h.logs.join(' ').includes(code))
+})
+
+test('兑换码摘要跨调用稳定且无法还原短码；敏感查询字段统一脱敏', async () => {
+  const h = harness(), code = '无效CODE12'
+  const a = await h.api.digestRedeemCode(code), b = await h.api.digestRedeemCode(code)
+  assert.equal(a, b)
+  assert.match(a, /^[a-f0-9]{64}$/)
+  assert.notEqual(a, code)
+  assert.equal(h.api.redactRedeemSecrets(`invalid ${code} authkey=SECRET&cdkey=${code}`, code), 'invalid [REDACTED] authkey=[REDACTED]&cdkey=[REDACTED]')
+})
+
+test('星铁兑换网关错误不会把码或authkey写进日志与回复', async () => {
+  const h = harness([], { starRailError: code => Object.assign(new Error(`failed ${code} authkey=SECRET`), { code: 'REDEEM_GATEWAY' }) })
+  await new h.api.redeemCodes().handle(h.event('*使用兑换码 Q7M4X9K2P6LW'))
+  assert.ok(!h.logs.join(' ').includes('Q7M4X9K2P6LW'))
+  assert.ok(!h.logs.join(' ').includes('SECRET'))
+  assert.ok(!h.replies.join(' ').includes('Q7M4X9K2P6LW'))
+  assert.ok(!h.replies.join(' ').includes('SECRET'))
 })
 
 test('兑换冷却等足6.5秒原码重试一次，成功后继续剩余码', async () => {

@@ -7,7 +7,7 @@ import { getSignAccounts } from '../utils/signAccounts.js'
 import { findStokenEntry, stokenToCookie, cookiePart } from '../utils/auth.js'
 import { isModuleEnabled } from '../utils/modules.js'
 import { quoteEnabled } from '../utils/replyHelper.js'
-import { GAMES, SEEN_TTL, TERMINAL, MESSAGES, COMMAND_REG, parseCommand, getCodes, getAutoCodes, getRoles, redeemCode } from '../utils/redeemClient.js'
+import { GAMES, SEEN_TTL, TERMINAL, MESSAGES, COMMAND_REG, parseCommand, getCodes, getAutoCodes, getRoles, redeemCode, digestRedeemCode, redactRedeemSecrets } from '../utils/redeemClient.js'
 
 const SUBS = 'Yunzai:ycdk:auto:subs'
 const SEEN = 'Yunzai:ycdk:auto:seen'
@@ -77,7 +77,7 @@ export class redeemCodes extends plugin {
         await this.report(reply, cmd.game, results)
       } finally { inflight.delete(key) }
     } catch (err) {
-      logger.error(`[xhh-TL][兑换码] 指令处理失败: ${err.message}`)
+      logger.error(`[xhh-TL][兑换码] 指令处理失败 (${String(err?.code || err?.name || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)})`)
       await reply('兑换码操作失败，请稍后再试')
     }
     return true
@@ -98,12 +98,13 @@ export class redeemCodes extends plugin {
         // 自动兑换已完成/超过三次尝试的角色不再访问米游社。
         const pending = []
         for (const code of codes) {
-          const stateKey = `${SEEN}:${game}:${uid}:${code}`
+          const codeDigest = await digestRedeemCode(code)
+          const stateKey = `${SEEN}:${game}:${uid}:${codeDigest}`
           const raw = await redis.get(stateKey)
           const saved = raw ? JSON.parse(raw) : {}
           // 旧版把纯网络故障记为 retcode=null；这些次数不应永久拦住自动重试。
           const state = saved.retcode === null && !saved.done ? { ...saved, attempts: 0 } : saved
-          if (!subscription || (!state.done && (state.attempts || 0) < 3)) pending.push({ code, stateKey, state })
+          if (!subscription || (!state.done && (state.attempts || 0) < 3)) pending.push({ code, codeDigest, stateKey, state })
         }
         if (!pending.length) continue
         let credentials = roleCache.get(ltuid)
@@ -127,7 +128,7 @@ export class redeemCodes extends plugin {
           for (const p of pending) await redis.set(p.stateKey, JSON.stringify({ attempts: (p.state.attempts || 0) + 1 }), { EX: SEEN_TTL })
           continue
         }
-        for (const { code, stateKey, state } of pending) {
+        for (const { code, codeDigest, stateKey, state } of pending) {
           if (!isModuleEnabled('redeem')) break
           if (subscription && (!taskIsCurrent() || await redis.hGet(SUBS, subscription.key) !== subscription.raw)) break
           // 跨消息、跨自动/手动请求共享间隔；-2016只在等足间隔后原码重试一次。
@@ -141,7 +142,7 @@ export class redeemCodes extends plugin {
             try {
               if (game === 'sr') {
                 const { redeemStarRailViaGameApi } = await import('../../genshin/model/starRailRedeemClient.js')
-                result = await redeemStarRailViaGameApi({ e, user, uid, owner: ltuid, ck: credentials.ck, code })
+                result = await redeemStarRailViaGameApi({ e, user, uid, owner: ltuid, ck: credentials.ck, code, codeDigest })
                 if (!Number.isInteger(result?.retcode)) {
                   const error = new Error(result?.msg || '星铁协议上号兑换未完成，请稍后再试')
                   error.code = 'REDEEM_GATEWAY'
@@ -153,9 +154,9 @@ export class redeemCodes extends plugin {
               }
             }
             catch (error) {
-              logger.warn(`[xhh-TL][兑换码] ${game}/${uid}/${code} 请求失败: ${error.message}`)
-              const message = error.code === 'REDEEM_GATEWAY' ? error.message : '兑换请求未完成，请稍后再试'
-              results.push(`${uid} · ${code}：${message}；本批兑换已暂停，避免重复请求`)
+              logger.warn(`[xhh-TL][兑换码] ${game} 请求失败 (${String(error?.code || error?.kind || error?.name || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)})`)
+              const message = error.code === 'REDEEM_GATEWAY' ? redactRedeemSecrets(error.message, code) : '兑换请求未完成，请稍后再试'
+              results.push(`${uid} · 兑换请求：${message}；本批兑换已暂停，避免重复请求`)
               // 网关故障不代表兑换码的业务失败，也不消耗自动三轮尝试。
               return results
             }
@@ -163,11 +164,11 @@ export class redeemCodes extends plugin {
             if (result.retcode !== -2016) break
           }
           await redis.set(stateKey, JSON.stringify({ done: TERMINAL.has(result.retcode), attempts: (state.attempts || 0) + 1, retcode: result.retcode }), { EX: SEEN_TTL })
-          results.push(`${uid} · ${code}：${result.msg}`)
+          results.push(`${uid} · 兑换请求：${redactRedeemSecrets(result.msg, code)}`)
           if ([-1071, -1033, -1035, -100, -2016].includes(result.retcode)) break
         }
       } catch (err) {
-        logger.error(`[xhh-TL][兑换码] ${game}/${uid} 处理失败: ${err.message}`)
+        logger.error(`[xhh-TL][兑换码] ${game} 处理失败 (${String(err?.code || err?.name || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)})`)
         results.push(`${uid}：兑换失败，请稍后再试`)
       } finally { await unlock(lockKey, token) }
     }
@@ -225,10 +226,10 @@ export class redeemCodes extends plugin {
         await note(`发现${codes.length}个官方码，本轮没有待回报的结果（已处理、达到重试上限或正在兑换）`)
       }
     } catch (err) {
-      logger.error(`[xhh-TL][兑换码] 自动任务失败: ${err.message}`)
+      logger.error(`[xhh-TL][兑换码] 自动任务失败 (${String(err?.code || err?.name || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)})`)
       if (sub?.game && GAMES[sub.game]) {
         try { await note('本次检查未完成，将在下次定时检查时重试') } catch (statusError) {
-          logger.error(`[xhh-TL][兑换码] 保存检查状态失败: ${statusError.message}`)
+          logger.error(`[xhh-TL][兑换码] 保存检查状态失败 (${String(statusError?.name || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)})`)
         }
       }
     } finally { inflight.delete(key) }
@@ -242,7 +243,7 @@ export class redeemCodes extends plugin {
         if (!taskIsCurrent() || !isModuleEnabled('redeem')) break
         await this.runSubscription(key, raw)
       }
-    } catch (err) { logger.error(`[xhh-TL][兑换码] 读取订阅失败: ${err.message}`) }
+    } catch (err) { logger.error(`[xhh-TL][兑换码] 读取订阅失败 (${String(err?.name || 'unknown').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40)})`) }
     finally { polling = false }
   }
 }

@@ -1,4 +1,5 @@
 import fetch from 'node-fetch'
+import crypto from 'node:crypto'
 
 export const GAMES = {
   gs: { biz: 'hk4e_cn', host: 'https://hk4e-api.mihoyo.com', name: '原神', source: 'genshin', official: '75276539', gid: 2 },
@@ -6,6 +7,35 @@ export const GAMES = {
   zzz: { biz: 'nap_cn', host: 'https://public-operation-nap.mihoyo.com', name: '绝区零', source: 'zzz', official: '152039148', gid: 8 },
 }
 export const SEEN_TTL = 7 * 24 * 3600
+const REDEEM_DIGEST_SECRET_KEY = 'Yunzai:ycdk:private:digest-key:v1'
+let redeemDigestSecretPromise
+
+/** Stable salted HMAC for dedupe/storage keys; raw code is never persisted. */
+export async function digestRedeemCode(code) {
+  const value = String(code || '').trim().toUpperCase()
+  if (!CODE_REG.test(value)) throw new Error('invalid redeem code')
+  if (!redeemDigestSecretPromise) redeemDigestSecretPromise = (async () => {
+    let secret = await redis.get(REDEEM_DIGEST_SECRET_KEY)
+    if (!/^[a-f0-9]{64}$/.test(String(secret || ''))) {
+      const candidate = crypto.randomBytes(32).toString('hex')
+      await redis.set(REDEEM_DIGEST_SECRET_KEY, candidate, { NX: true })
+      secret = await redis.get(REDEEM_DIGEST_SECRET_KEY)
+    }
+    if (!/^[a-f0-9]{64}$/.test(String(secret || ''))) throw new Error('redeem digest key unavailable')
+    return secret
+  })().catch(error => { redeemDigestSecretPromise = null; throw error })
+  const secret = await redeemDigestSecretPromise
+  return crypto.createHmac('sha256', Buffer.from(secret, 'hex')).update(value, 'utf8').digest('hex')
+}
+
+export function redactRedeemSecrets(value, code = '') {
+  let text = String(value || '')
+  if (code) text = text.replace(new RegExp(String(code).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), '[REDACTED]')
+  return text
+    .replace(/(authkey|cookie_token(?:_v2)?|account_token|stoken|ltoken)=([^&\s;,]+)/gi, '$1=[REDACTED]')
+    .replace(/(cdkey)=([^&\s;,]+)/gi, '$1=[REDACTED]')
+    .slice(0, 180)
+}
 export const TERMINAL = new Set([0, -2001, -2003, -2017, -2018])
 const PERMANENT_CODES = new Set(['GENSHINGIFT', 'STARRAILGIFT', 'ZENLESSGIFT'])
 export const MESSAGES = {
@@ -174,11 +204,11 @@ export async function redeemCode(game, role, ck, code) {
       const data = await requestJson(`${host}/common/apicdkey/api/webExchangeCdkey?${q}`, { headers: webHeaders(ck) })
       if (!Number.isFinite(data.retcode)) throw requestError('invalid', '兑换结果缺少数值 retcode')
       // 数值业务结果即本次兑换的结论，成功、已用及登录异常都不能再换网关重兑。
-      globalThis.logger?.info?.(`[xhh-TL][兑换码] ${game}/${role.game_uid}/${code} @${host} retcode=${data.retcode} message=${String(data.message || '').slice(0,200)}`)
+      globalThis.logger?.info?.(`[xhh-TL][兑换码] ${game}/${role.game_uid} @${host} retcode=${data.retcode}`)
       return { retcode: data.retcode, msg: MESSAGES[data.retcode] || '兑换失败，请稍后再试' }
     } catch (error) {
       failures.push({ kind: error.kind || 'network', status: error.status })
-      globalThis.logger?.warn?.(`[xhh-TL][兑换码] ${game} ${host} 不可用：${error.message}`)
+      globalThis.logger?.warn?.(`[xhh-TL][兑换码] ${game} ${host} 不可用 (${String(error?.kind || error?.name || 'request_failed').replace(/[^a-zA-Z0-9_-]/g, '').slice(0,40)})`)
       if (error.status === 429) {
         // 同一游戏的备用域名也属于同一兑换服务；收到限流后立即熔断，避免继续增加请求。
         gatewayCooldowns.set(game, Date.now() + error.retryAfter)
