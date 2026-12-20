@@ -3,7 +3,7 @@ import { config, patchUserConfig } from '../utils/pluginConfig.js'
 import { guardModule } from '../utils/modules.js'
 import { replyQuote, replySegments } from '../utils/replyHelper.js'
 import { GUIDE_REPOS, chooseAuthors } from '../utils/strategyCatalog.js'
-import { parseGuideCommand, commandGame, resolveGuideRole } from '../utils/strategyNames.js'
+import { parseGuideCommand, commandGame, resolveGuideQuery } from '../utils/strategyNames.js'
 import { strategyStore } from '../utils/strategyStore.js'
 const ADMIN_PREFIX='(?:#?\\*|#)?(?:小火花|xhh)?'
 const active=globalThis[Symbol.for('xhh-TL.strategy.requests')] ||= new Set()
@@ -54,9 +54,12 @@ export class strategy extends plugin {
   }
   async query(e){
     const command=parseGuideCommand(e.original_msg||e.msg);if(!command)return false
-    const {game}=command,key=String(e.self_id||'')+':'+String(e.user_id||'')+':'+game
-    let data,matches
-    try{data=(await strategyStore.catalog()).games[game];matches=resolveGuideRole(data,game,command.query)}catch(error){globalThis.logger?.error?.('[小火花攻略] 目录读取失败：'+error.name);await replyQuote(e,'攻略目录暂时不可用，请稍后重试');return true}
+    let game=command.game,data,matches
+    try{
+      const catalog=await strategyStore.catalog(),resolved=await resolveGuideQuery(catalog,command)
+      game=resolved.game;matches=resolved.matches;data=catalog.games[game]
+    }catch(error){globalThis.logger?.error?.('[小火花攻略] 目录读取失败：'+error.name);await replyQuote(e,'攻略目录暂时不可用，请稍后重试');return true}
+    const key=String(e.self_id||'')+':'+String(e.user_id||'')+':'+game
     if(!matches.length){if(command.explicit){await replyQuote(e,'现有攻略来源未收录该角色，请检查角色全名；不会自动补入其他来源');return true}return false}
     if(matches.length>1){await replyQuote(e,['这个角色有多个形态，请指定元素或命途：',...matches.map(r=>`${game==='gs'?'#':'*'}${r.group} ${r.name}攻略`)].join('\n'));return true}
     if(active.has(key)){await replyQuote(e,'你的攻略查询正在处理，请稍候');return true}active.add(key)

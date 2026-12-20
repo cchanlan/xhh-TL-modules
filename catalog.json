@@ -4266,7 +4266,7 @@
     {
       "id": "strategy",
       "label": "角色攻略",
-      "description": "原神与星铁角色攻略，检查现有作者新帖并更新原攻略图，支持来源筛选、持久缓存及失败保留旧数据。",
+      "description": "原神与星铁角色攻略，兼容喵喵内置/自定义角色别名；喵喵可选，缺失时使用模块内置常用别名。",
       "coreApi": 2,
       "dependencies": [],
       "entries": [
@@ -4280,15 +4280,15 @@
       "minCoreVersion": "2.1.8",
       "minNodeVersion": "18.17.0",
       "dependencyVersions": {},
-      "version": "2.1.2",
-      "package": "packages/strategy/2.1.2.xhmp",
-      "sha256": "0d42e6bd173f3694c371414d997ab8816d182ea4796f1df9d4cf0a293fdcdcbf",
-      "bytes": 105365,
+      "version": "2.1.3",
+      "package": "packages/strategy/2.1.3.xhmp",
+      "sha256": "fac7f70db2fa4a4223ab245c02a9b9b52e48c55b6466aa23795d97f262ff9f06",
+      "bytes": 107897,
       "files": [
         {
           "path": "apps/strategy.js",
-          "size": 7822,
-          "sha256": "4ae24d75549209d00aff2fa83b74c0a5358e4ad3fdd71335b043e69ae654ae9c"
+          "size": 7908,
+          "sha256": "6b59c91e18e9ed8c686533c0c53fe4396f1c13018530ef236e7aa4f23794eb02"
         },
         {
           "path": "resources/strategy/catalog.json",
@@ -4312,8 +4312,8 @@
         },
         {
           "path": "utils/strategyNames.js",
-          "size": 3361,
-          "sha256": "621830fe9d589367cfc103af9695ca0bb84796b260c5c988a188a8305f24f9a7"
+          "size": 8718,
+          "sha256": "046e9404a63a7286566c42acf273eb8878674f7643220a1c75e10052103a5df8"
         },
         {
           "path": "utils/strategyStore.js",
