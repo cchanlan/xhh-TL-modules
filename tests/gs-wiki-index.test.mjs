@@ -34,3 +34,20 @@ for(const [name,id] of [['萍末专武','weapon-13518'],['钟离新专武','weap
 test('钟离原专武与女皇专武不被新增条目覆盖',async()=>{assert.equal((await resolveWikiName(bundled,'钟离专武'))[0]?.name,'贯虹之槊');assert.equal((await resolveWikiName(bundled,'女皇专武'))[0]?.name,'银昼')})
 test('目录没有重复编号，武器数与实际一致',()=>{assert.equal(new Set(bundled.entries.map(e=>e.id)).size,bundled.entries.length);assert.equal(bundled.categories.find(c=>c.id==='5').count,bundled.entries.filter(e=>e.categories.includes('5')).length)})
 test('新增查询同步目录提示及两仓README，帮助由同源清单生成',()=>{const app=fs.readFileSync(path.join(root,'modules/gs_wiki/files/apps/gsWiki.js'),'utf8'),readme=fs.readFileSync(path.join(root,'README.md'),'utf8');for(const name of ['萍末专武','钟离新专武']){assert.ok(app.includes('#'+name));assert.ok(readme.includes('#'+name))}})
+
+test('7.3.51 两名淋蚀魔物与两条 7.3 正式敌人可唯一定位',async()=>{
+  for(const [name,id,unreleased,version] of [
+    ['淋蚀侵吞兽','monster-22160101',true,'7.3.51'],
+    ['淋蚀噬灭兽','monster-22170101',true,'7.3.51'],
+    ['永恒超验统辖矩阵','monster-29170101',false,'7.3'],
+    ['嵌合海盘兽','monster-26311001',false,'7.3'],
+  ]){
+    const row=bundled.entries.find(e=>e.id===id);
+    assert.ok(row,name);
+    assert.equal(row.name,name);
+    assert.equal(row.unreleased,unreleased);
+    assert.equal(row.version,version);
+    assert.deepEqual((await resolveWikiName(bundled,name,'敌人')).map(e=>e.id),[id]);
+  }
+  assert.equal(bundled.categories.find(c=>c.id==='6').count,bundled.entries.filter(e=>e.categories.includes('6')).length);
+})

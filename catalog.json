@@ -3459,10 +3459,10 @@
       "minCoreVersion": "2.1.15",
       "minNodeVersion": "18.17.0",
       "dependencyVersions": {},
-      "version": "2.1.26",
-      "package": "packages/gs_wiki/2.1.26.xhmp",
-      "sha256": "46ca99a6633f735f0d25e222e853df588b429f267f1d168bd32f09b21008963d",
-      "bytes": 1054601,
+      "version": "2.1.27",
+      "package": "packages/gs_wiki/2.1.27.xhmp",
+      "sha256": "23765cedcd950447ce14b7cf2318234760ebad6849275be207a2b28cb4720255",
+      "bytes": 1055379,
       "files": [
         {
           "path": "apps/gsWiki.js",
@@ -3476,8 +3476,8 @@
         },
         {
           "path": "resources/gs_wiki/index.json",
-          "size": 5145604,
-          "sha256": "ffa0bc7a79a84f9903892ade51ace96ee3aebc0df3c9f0441bd09cbb2c249c77"
+          "size": 5147506,
+          "sha256": "74e6276307a6541e745cc00073750e28026255bce2bac591db5268df72fc59d1"
         },
         {
           "path": "utils/gsWikiAssets.js",
