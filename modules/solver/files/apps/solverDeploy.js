@@ -379,6 +379,7 @@ async function serviceFilesOutdated(ref) {
  * 引用都是旧的，那本来就该先更新插件了。
  */
 async function findLocalSolverRef() {
+  if (!(await isOwnGitRepo())) return ''
   const r = await run(
     'git',
     ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/*/solver', 'refs/heads/solver'],
@@ -392,25 +393,159 @@ async function findLocalSolverRef() {
   return ''
 }
 
-/** 逐个 remote 试 fetch solver，返回能用的那个 remote 名 */
+/** 插件目录自己是不是 git 仓库（防止 ZIP/插件市场安装时误用宿主仓库的 remote） */
+async function isOwnGitRepo() {
+  try {
+    if (!fs.existsSync(path.join(pluginDir, '.git'))) return false
+  } catch (_) {
+    return false
+  }
+  const r = await run('git', ['rev-parse', '--show-toplevel'], { cwd: pluginDir })
+  if (!r.ok) return false
+  const top = (r.out.trim().split(/\r?\n/)[0] || '').trim()
+  if (!top) return false
+  try {
+    if (typeof fs.realpathSync === 'function') return fs.realpathSync(top) === fs.realpathSync(pluginDir)
+  } catch (_) {}
+  return path.resolve(top) === path.resolve(pluginDir)
+}
+
+/** 官方仓库 solver 分支直链。插件不是独立 git 仓库、没装 git 或 remote 取不到时走这里。 */
+const SOLVER_RAW_SOURCES = [
+  {
+    name: 'Gitee',
+    url: (file) => `https://gitee.com/longhengmu/xhh-TL/raw/solver/service/geetest/${file}`,
+  },
+  {
+    name: 'GitHub',
+    url: (file) => `https://raw.githubusercontent.com/cchanlan/xhh-TL/solver/service/geetest/${file}`,
+  },
+  {
+    name: 'GitCode',
+    url: (file) =>
+      `https://api.gitcode.com/api/v5/repos/ccxhan/xhh-TL/contents/service/geetest/${file}?ref=solver`,
+    base64Json: true,
+  },
+]
+
+async function fetchRawSolverFile(source, file) {
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 12000)
+  try {
+    const res = await fetch(source.url(file), {
+      headers: {
+        Accept: source.base64Json ? 'application/json' : 'text/plain, */*',
+        'User-Agent': 'xhh-TL-solver-deploy',
+      },
+      signal: ctrl.signal,
+    })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    if (source.base64Json) {
+      const body = await res.json()
+      if (body?.encoding !== 'base64' || typeof body?.content !== 'string') {
+        throw new Error('不是有效的文件内容')
+      }
+      return Buffer.from(body.content.replace(/\s+/g, ''), 'base64').toString('utf8')
+    }
+    return await res.text()
+  } catch (err) {
+    if (/Abort|Timeout/i.test(String(err?.name || ''))) throw new Error('请求超时')
+    throw err
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** 基础校验，防止把 CDN/登录页的 HTML 当服务文件写进磁盘 */
+function validSolverFiles(files) {
+  const server = String(files['server.py'] || '')
+  const req = String(files['requirements.txt'] || '')
+  for (const file of SERVICE_FILES) {
+    if (!String(files[file] || '').trim()) return false
+  }
+  if (/^\s*</.test(server)) return false
+  if (!/geetest|ThreadingHTTPServer/i.test(server)) return false
+  if (!/bili-ticket-gt-python/i.test(req)) return false
+  return true
+}
+
+/**
+ * 直接从官方仓库下载 solver 分支的服务文件。
+ * 兼容插件市场/ZIP 安装（插件目录不是 git 仓库）以及 git 取不到 solver 的情况。
+ */
+async function downloadSolverFiles() {
+  const errors = []
+  for (const source of SOLVER_RAW_SOURCES) {
+    const files = {}
+    try {
+      for (const file of SERVICE_FILES) files[file] = await fetchRawSolverFile(source, file)
+      if (!validSolverFiles(files)) throw new Error('返回内容不像服务文件')
+    } catch (err) {
+      errors.push(`${source.name}（${String(err?.message || '失败').slice(0, 60)}）`)
+      continue
+    }
+    const norm = (text) => String(text).replace(/\r\n/g, '\n')
+    const changed = SERVICE_FILES.some((file) => {
+      try {
+        return norm(fs.readFileSync(path.join(SERVICE_DIR, file), 'utf8')) !== norm(files[file])
+      } catch (_) {
+        return true
+      }
+    })
+    if (changed) {
+      fs.mkdirSync(SERVICE_DIR, { recursive: true })
+      for (const file of SERVICE_FILES) {
+        const target = path.join(SERVICE_DIR, file)
+        const tmp = `${target}.tmp`
+        fs.writeFileSync(tmp, files[file])
+        fs.renameSync(tmp, target)
+      }
+    }
+    return { ok: true, source: source.name, changed }
+  }
+  return { ok: false, msg: errors.join('；') }
+}
+
+/** git 输出压缩成一句能看懂的原因，不把整段命令和堆栈甩给用户 */
+function gitFailReason(out) {
+  const s = String(out || '')
+  if (/couldn't find remote ref|does not appear to be a git|not a git repository|远程引用.*不存在/i.test(s)) {
+    return '没有 solver 分支'
+  }
+  if (/could not resolve host|unable to access|failed to connect|connection timed out|operation timed out|network is unreachable|connection refused/i.test(s)) {
+    return '网络连不上'
+  }
+  if (/authentication failed|permission denied|could not read username|terminal prompts disabled|repository not found|403|404/i.test(s)) {
+    return '仓库无权限或不存在'
+  }
+  return '拉取失败'
+}
+
+/**
+ * 从插件自己的 git remote 拉 solver 分支。
+ *
+ * ⚠️ 只有插件目录本身是 git 仓库才查 remote：插件市场/ZIP 安装常常没有 .git，
+ *   这时在 plugins/xhh-TL 里跑 git 会爬到宿主仓库，把云崽自己的 origin 当插件 remote，
+ *   最后报「都取不到 solver 分支：origin」。这种目录直接返回失败，交给直链下载兜底。
+ */
 async function fetchSolver() {
-  // ★ 必须带 cwd：不带就跑到云崽根目录去了，那里的 remote 是宿主仓库的 origin，
-  //   跟本插件没关系，会取不到 solver 分支
+  if (!(await isOwnGitRepo())) {
+    return { ok: false, msg: '插件目录不是 git 仓库（插件市场/ZIP 安装）' }
+  }
   const r = await run('git', ['remote'], { cwd: pluginDir })
-  if (!r.ok) return { ok: false, msg: '取不到 git remote（这目录不是 git 仓库？）' }
+  if (!r.ok) return { ok: false, msg: '取不到 git remote' }
   const remotes = r.out.split(/\r?\n/).map((s) => s.trim()).filter(Boolean)
   if (!remotes.length) return { ok: false, msg: '没有配置任何 git remote' }
   const tried = []
   for (const remote of remotes) {
     // ★ 显式写 refspec：用户多是 `git clone --depth=1`（浅克隆 + 单分支），
-    //   这种仓库 `fetch <remote> solver` 只会写 FETCH_HEAD，**不会建出 <remote>/solver 引用**，
-    //   后面按引用名检出就会失败。写上 refspec 才能把引用真正建出来。
-    const refspec = `solver:refs/remotes/${remote}/solver`
-    const f = await run('git', ['fetch', '--depth=1', remote, refspec], { cwd: pluginDir })
-    if (f.ok) return { ok: true, remote }
-    tried.push(remote)
+    //   这种仓库 `fetch <remote> solver` 只会写 FETCH_HEAD，**不会建出 <remote>/solver 引用**。
+    const ref = `refs/remotes/${remote}/solver`
+    const f = await run('git', ['fetch', '--depth=1', remote, `solver:${ref}`], { cwd: pluginDir })
+    if (f.ok) return { ok: true, ref }
+    tried.push(`${remote}（${gitFailReason(f.out)}）`)
   }
-  return { ok: false, msg: `这些 remote 都取不到 solver 分支：${tried.join(', ')}` }
+  return { ok: false, msg: `这些 remote 都取不到 solver 分支：${tried.join('、')}` }
 }
 
 export class solverDeploy extends plugin {
@@ -518,33 +653,48 @@ export class solverDeploy extends plugin {
     let refreshed = false
     {
       const f = await fetchSolver()
-      if (!f.ok) {
-        // 拉不到远端时：文件齐就继续（可能只是没网），缺文件就只能到此为止
-        if (missingFiles.length) {
-          await e.reply(`拉取服务失败：${f.msg}`, quoteEnabled())
-          return true
-        }
-      } else {
-        const outdated = await serviceFilesOutdated(`${f.remote}/solver`)
-        if (missingFiles.length || outdated) {
+      let gitDone = false
+      if (f.ok) {
+        const outdated = await serviceFilesOutdated(f.ref)
+        if (!missingFiles.length && !outdated) {
+          gitDone = true
+        } else {
           log.mark(
             `[xhh-TL][部署] ${missingFiles.length ? `缺少 ${missingFiles.join(', ')}` : '服务文件有更新'}，从 solver 分支检出`,
           )
           // ★ 用 restore 而不是 checkout：`checkout <ref> -- service` 会把 service 写进暂存区，
           //   之后插件目录任何一次 commit 都会把服务代码带进 master（master 就是这么被污染的）。
           //   restore 只写工作区、不碰索引，service 才能老老实实待在 gitignore 里。
-          //   先试引用名（fetch 已按 refspec 建出来），旧版 git 不支持 --source 就退回 checkout。
-          let co = await run('git', ['restore', '--source', `${f.remote}/solver`, '--', 'service'], { cwd: pluginDir })
+          let co = await run('git', ['restore', '--source', f.ref, '--', 'service'], { cwd: pluginDir })
           if (!co.ok) {
-            co = await run('git', ['checkout', `${f.remote}/solver`, '--', 'service'], { cwd: pluginDir })
-            // checkout 会污染索引，立刻清掉，别让它跟着下次提交进 master
+            co = await run('git', ['checkout', f.ref, '--', 'service'], { cwd: pluginDir })
             if (co.ok) await run('git', ['reset', '-q', '--', 'service'], { cwd: pluginDir })
           }
-          if (!co.ok || !fs.existsSync(path.join(SERVICE_DIR, 'server.py'))) {
-            await e.reply('检出服务文件失败，请把插件目录更新到最新再试', quoteEnabled())
-            return true
+          if (co.ok && fs.existsSync(path.join(SERVICE_DIR, 'server.py'))) {
+            refreshed = true
+            gitDone = true
+          } else {
+            log.error('[xhh-TL][部署] 从 solver 引用检出失败，改用直链下载:', String(co.out || '').slice(0, 200))
           }
-          refreshed = true
+        }
+      }
+
+      if (!gitDone) {
+        // git 取不到（不是独立仓库 / 没装 git / 没网 / 仓库没有 solver 分支）都走直链，
+        // 直接下载 solver 分支的 4 个文件，不再依赖 git 和宿主仓库的 remote。
+        const dl = await downloadSolverFiles()
+        if (dl.ok) {
+          log.mark(`[xhh-TL][部署] 已从 ${dl.source} 获取服务文件${dl.changed ? '（有更新）' : ''}`)
+          if (dl.changed) refreshed = true
+        } else if (missingFiles.length) {
+          await e.reply(
+            `拉取服务失败：${f.msg || 'git 取不到 solver 分支'}；直链下载也失败：${dl.msg}`,
+            quoteEnabled(),
+          )
+          return true
+        } else {
+          // 文件本来齐全，只是这次没连上更新源：沿用现有文件继续
+          log.error('[xhh-TL][部署] 未能连上服务更新源，沿用本地文件:', dl.msg)
         }
       }
     }

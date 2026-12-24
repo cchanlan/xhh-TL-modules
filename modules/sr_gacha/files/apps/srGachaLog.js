@@ -193,18 +193,28 @@ async function api(url, { cookie, body, timeout = 20000 } = {}) {
   const ctrl = new AbortController()
   const timer = setTimeout(() => ctrl.abort(), timeout)
   try {
-    const res = await fetch(url, {
-      method: body ? 'POST' : 'GET',
-      headers: {
-        'User-Agent': UA,
-        Cookie: cookie,
-        Origin: 'https://act.mihoyo.com',
-        Referer: REFERER,
-        ...(body ? { 'Content-Type': 'application/json;charset=UTF-8' } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-      signal: ctrl.signal,
-    })
+    let res
+    try {
+      res = await fetch(url, {
+        method: body ? 'POST' : 'GET',
+        headers: {
+          'User-Agent': UA,
+          Cookie: cookie,
+          Origin: 'https://act.mihoyo.com',
+          Referer: REFERER,
+          ...(body ? { 'Content-Type': 'application/json;charset=UTF-8' } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: ctrl.signal,
+      })
+    } catch (err) {
+      // 原始网络错误是英文且带请求细节，统一成日志和用户都能看懂的中文
+      const timedOut = /Abort|Timeout/i.test(String(err?.name || ''))
+      const wrapped = new Error(timedOut ? '抽卡接口响应超时' : '连不上抽卡接口')
+      wrapped.name = err?.name || 'Error'
+      wrapped.cause = err
+      throw wrapped
+    }
     let setCookie = []
     try {
       // 取 set-cookie 三条路都要留：node-fetch v2/v3 走 headers.raw()（插件自带 v3，有 raw）；
@@ -220,7 +230,8 @@ async function api(url, { cookie, body, timeout = 20000 } = {}) {
         if (merged) setCookie = [merged]
       }
     } catch (_) {}
-    return { json: await res.json().catch(() => null), setCookie }
+    const json = await res.json().catch(() => null)
+    return { json, setCookie, status: res.status }
   } finally {
     clearTimeout(timer)
   }
@@ -250,7 +261,9 @@ async function badgeLogin(mysCookie, uid, region) {
     .map(c => c.split(';')[0].trim())
     .filter(c => /^[\w-]+=/.test(c) && !/^aliyungf_tc=/.test(c))
     .join(';')
-  if (!/e_hkrpg_token=/.test(act)) throw new Error('接口没有下发 e_hkrpg_token，凭证可能已失效')
+  if (!/e_hkrpg_token=[^;\s]/.test(act)) {
+    throw gachaAuthError('米游社没有下发抽卡登录凭证，请发送【#扫码登录】后再更新抽卡记录')
+  }
   return `${mysCookie};${act}`
 }
 
@@ -266,9 +279,12 @@ async function fetchFiveStars(cookie, poolKey) {
   let pity = null
   for (let guard = 0; guard < 30; guard++) {
     const q = new URLSearchParams({ gacha_type: poolKey, version_id: versionId, max_id: maxId })
-    const { json } = await api(`${GACHA_BASE}/five_star_list?${q}`, { cookie })
+    const { json, status } = await api(`${GACHA_BASE}/five_star_list?${q}`, { cookie })
     if (json?.retcode !== 0) {
-      throw new Error(`拉取五星列表失败：${json?.message || '接口无响应'}（${json?.retcode}）`)
+      const detail = json?.message || `接口无响应${status ? `（HTTP ${status}）` : ''}`
+      const err = new Error(`拉取五星列表失败：${detail}${json?.retcode != null ? `（${json.retcode}）` : ''}`)
+      err.retcode = json?.retcode
+      throw err
     }
     const d = json.data || {}
     if (!Array.isArray(d.list)) throw new Error('五星列表格式异常')
@@ -889,6 +905,48 @@ function gachaAuthError(message) {
   const error = new Error(message)
   error.code = 'XHH_GACHA_AUTH'
   return error
+}
+
+/** 抽卡接口限流/临时不通：稍后重试即可，别让用户以为要重新扫码。 */
+function gachaBusyError(message) {
+  const error = new Error(message)
+  error.code = 'XHH_GACHA_BUSY'
+  return error
+}
+
+/** 某一池失败的 retcode 是否说明整条链路都不通，没必要再打后面的池。 */
+function poolFailureScope(err) {
+  const retcode = Number(err?.retcode)
+  const message = String(err?.message || '')
+  if (retcode === -100 && /频繁|限流|稍后再试|too\s*frequently|visit.*frequently/i.test(message)) return 'busy'
+  if ([-100, -101, -111].includes(retcode)) return 'auth'
+  // 网络层异常也是整条链路的，继续打后面的池只会重复超时
+  if (/超时|连不上|abort|timeout|fetch failed|econn|enotfound|etimedout|socket|network/i.test(message)) return 'network'
+  return ''
+}
+
+/** 所有池都没成功时，把底层原因翻译成用户能照做的一句话（细节只进日志）。 */
+function allPoolsFailedError(failures) {
+  const first = failures[0] || {}
+  const message = String(first.message || '')
+  if (poolFailureScope(first) === 'busy') {
+    return gachaBusyError('米游社抽卡接口限流了，请等几分钟再试')
+  }
+  if (poolFailureScope(first) === 'auth') {
+    if (/游戏内打开|参与活动/i.test(message)) {
+      return gachaAuthError(
+        '米游社提示要先从游戏内打开一次「跃迁记录」；打开后再发 *更新抽卡记录，也可以直接把游戏内抽卡链接发给机器人',
+      )
+    }
+    return gachaAuthError('抽卡登录凭证未被米游社认可，请发送【#扫码登录】后再更新抽卡记录')
+  }
+  if (/响应超时|operation.*timed out|abort/i.test(message)) {
+    return gachaBusyError('米游社抽卡接口响应超时，请稍后再试')
+  }
+  if (/连不上|fetch failed|econn|enotfound|etimedout|socket|network|timeout|超时/i.test(message)) {
+    return gachaBusyError('连不上米游社抽卡接口，请稍后再试')
+  }
+  return new Error(`所有卡池都拉取失败：${failures.map(f => f.name).join('、')}`)
 }
 
 /** v2 stoken 使用同账号的通行证换票；旧接口可能成功返回一枚实际已失效的 cookie_token。 */
@@ -1990,7 +2048,7 @@ export class srGachaLog extends plugin {
       await this.renderAll(realUid)
     } catch (err) {
       logger?.error?.(`[xhh-TL][抽卡记录] ${uid} 更新失败：${err.stack || err.message}`)
-      const message = err?.code === 'XHH_GACHA_AUTH'
+      const message = err?.code === 'XHH_GACHA_AUTH' || err?.code === 'XHH_GACHA_BUSY'
         ? `${force && !rebuilt ? '强制更新失败，旧记录已保留\n' : ''}${err.message}`
         : (force
           ? (rebuilt ? '记录已重建，请发 *全部记录 查看' : '强制更新失败，旧记录已保留，请稍后再发 *强制更新记录')
@@ -2189,6 +2247,7 @@ export class srGachaLog extends plugin {
     const pityParts = []
     const notes = []
     const pools = []
+    const failures = []
     let added5 = 0
     let addedPh = 0
     let skipped = 0
@@ -2231,15 +2290,18 @@ export class srGachaLog extends plugin {
         })
       } catch (err) {
         failed++
+        failures.push({ name: pool.name, retcode: err?.retcode, message: String(err?.message || '') })
         notes.push(`${pool.name}拉取失败`)
-        logger?.warn?.(`[xhh-TL][抽卡记录] ${pool.name} 拉取失败：${err.message}`)
+        logger?.warn?.(`[xhh-TL][抽卡记录] ${pool.name} 拉取失败：${err?.message || err}`)
+        // 凭证被拒 / 限流是整条链路的问题，后面的池继续打只会更慢或加重限流
+        if (poolFailureScope(err)) break
       }
       await sleep(400)
     }
 
     // 一个池都没成，说明凭证或接口整体不通，交给上层报错（别再出一张空图）
-    if (failed === POOLS.length) {
-      throw new Error(`所有卡池都拉取失败：${notes.filter(n => n.endsWith('拉取失败')).join('、')}`)
+    if (!pools.length) {
+      throw allPoolsFailedError(failures)
     }
 
     if (force) {
