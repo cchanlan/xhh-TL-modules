@@ -37,6 +37,13 @@ function toNum(val) {
   return Number(val) || 0
 }
 
+function peakBossTitle(bossInfo, hardMode) {
+  const hardName = String(bossInfo?.hard_mode_name_mi18n || '').trim()
+  const base = hardName.replace(/[\s·•・]*绝境$/u, '').trim() || '将杀王棋'
+  if (!hardMode) return base
+  return /绝境$/.test(hardName) ? hardName : `${base}·绝境`
+}
+
 function playedNode(node) {
   return Array.isArray(node?.avatars) && node.avatars.some(a => Number(a?.id) > 0)
 }
@@ -190,9 +197,7 @@ export function buildView(tag, data, type) {
       }
     })
     const hardMode = !!bossRec.hard_mode
-    const bossName = bossRec.has_challenge_record && hardMode
-      ? (bossInfo.hard_mode_name_mi18n || bossInfo.name_mi18n || '将杀王棋')
-      : (bossInfo.name_mi18n || bossInfo.hard_mode_name_mi18n || '王棋')
+    const bossName = peakBossTitle(bossInfo, hardMode)
     return {
       ...base,
       period: [rec?.group?.game_version ? `${rec.group.game_version}版本更新后` : '', timeCalc(rec?.group?.end_time)].filter(Boolean).join(' ~ '),

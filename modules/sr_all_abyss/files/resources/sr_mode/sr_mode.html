@@ -23,7 +23,7 @@
 
 <section class="card boss">
   <div class="card-head">
-    <div><h2>{{boss.name}}</h2><div class="tags">{{if boss.hardMode}}<span class="tag hard">绝境</span>{{/if}}{{if boss.cleared}}<span class="tag ok">已通关</span>{{else}}<span class="tag off">未通关</span>{{/if}}</div></div>
+    <div><h2>{{boss.name}}</h2><div class="tags">{{if boss.cleared}}<span class="tag ok">已通关</span>{{else}}<span class="tag off">未通关</span>{{/if}}</div></div>
     <div class="card-meta">{{if boss.rounds != null}}<span>使用轮次 <b>{{boss.rounds}}</b></span>{{/if}}<span class="stars">{{each Array(boss.stars)}}★{{/each}}</span>{{if boss.time}}<time>{{boss.time}}</time>{{/if}}</div>
   </div>
   {{if boss.avatars.length}}<div class="party">{{each boss.avatars a}}{{set av = avatars[a.id] || {} }}

@@ -30,7 +30,7 @@ const singleData = (hardMode) => ({
 
 test('异相单模式按 hard_mode 选择王棋名称', () => {
   const normal = buildView('peak', singleData(false), 1)
-  assert.equal(normal.boss.name, '贪欢的神颅')
+  assert.equal(normal.boss.name, '将杀王棋')
   assert.equal(normal.boss.hardMode, false)
 
   const hard = buildView('peak', singleData(true), 1)
@@ -40,7 +40,7 @@ test('异相单模式按 hard_mode 选择王棋名称', () => {
 
 const allSource = fs.readFileSync(new URL('../modules/sr_all_abyss/files/apps/allAbyssModule.js', import.meta.url), 'utf8')
 const allContext = vm.createContext({ lodash, Character: { get: () => null } })
-const start = allSource.indexOf('function processPeakData')
+const start = allSource.indexOf('function peakBossTitle')
 const end = allSource.indexOf('export function buildSections')
 if (start < 0 || end < 0) throw new Error('未找到全部深渊异相处理函数')
 vm.runInContext(`${allSource.slice(start, end)}\nthis.processPeakData = processPeakData;`, allContext)
@@ -52,6 +52,6 @@ const abyssData = (hardMode) => ({
 })
 
 test('全部深渊按 hard_mode 选择王棋名称', () => {
-  assert.equal(allContext.processPeakData(abyssData(false)).bossName, '贪欢的神颅')
+  assert.equal(allContext.processPeakData(abyssData(false)).bossName, '将杀王棋')
   assert.equal(allContext.processPeakData(abyssData(true)).bossName, '将杀王棋•绝境')
 })

@@ -187,6 +187,13 @@ function processChallengeData(res, tag, type) {
   };
 }
 
+function peakBossTitle(bossInfo, hardMode) {
+  const hardName = String(bossInfo?.hard_mode_name_mi18n || '').trim()
+  const base = hardName.replace(/[\s·•・]*绝境$/u, '').trim() || '将杀王棋';
+  if (!hardMode) return base;
+  return /绝境$/.test(hardName) ? hardName : `${base}·绝境`;
+}
+
 // 处理异相仲裁数据
 function processPeakData(res) {
   if (!res || typeof res !== 'object') return null;
@@ -215,10 +222,7 @@ function processPeakData(res) {
   const hardMode = !!bossRecord?.hard_mode;
   return {
     nickname: res?.role?.nickname || '',
-    // 只有 hard_mode=true 才取绝境名；普通战绩必须取 name_mi18n。
-    bossName: hardMode
-      ? (bossInfo.hard_mode_name_mi18n || bossInfo.name_mi18n || bossInfo.name || '将杀王棋')
-      : (bossInfo.name_mi18n || bossInfo.hard_mode_name_mi18n || bossInfo.name || '将杀王棋'),
+    bossName: peakBossTitle(bossInfo, hardMode),
     bossIcon: bossInfo.icon || '',
     bossStars: bossRecord?.star_num || 0,
     mobStars: recordBrief.mob_stars || 0,
