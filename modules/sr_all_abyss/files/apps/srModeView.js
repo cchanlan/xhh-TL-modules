@@ -189,6 +189,10 @@ export function buildView(tag, data, type) {
         avatars: Array.isArray(mob.avatars) ? mob.avatars : [],
       }
     })
+    const hardMode = !!bossRec.hard_mode
+    const bossName = bossRec.has_challenge_record && hardMode
+      ? (bossInfo.hard_mode_name_mi18n || bossInfo.name_mi18n || '将杀王棋')
+      : (bossInfo.name_mi18n || bossInfo.hard_mode_name_mi18n || '王棋')
     return {
       ...base,
       period: [rec?.group?.game_version ? `${rec.group.game_version}版本更新后` : '', timeCalc(rec?.group?.end_time)].filter(Boolean).join(' ~ '),
@@ -199,10 +203,8 @@ export function buildView(tag, data, type) {
       },
       version: rec?.group?.game_version || '',
       boss: {
-        name: bossRec.has_challenge_record
-          ? (bossInfo.hard_mode_name_mi18n || bossInfo.name_mi18n || '将杀王棋')
-          : (bossInfo.name_mi18n || '王棋'),
-        hardMode: !!bossRec.hard_mode,
+        name: bossName,
+        hardMode: hardMode,
         cleared: !!bossRec.has_challenge_record,
         rounds: bossRec.has_challenge_record ? bossRec.round_num : null,
         stars: toNum(bossRec.star_num),

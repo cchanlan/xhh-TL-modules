@@ -212,10 +212,13 @@ function processPeakData(res) {
     });
   };
 
+  const hardMode = !!bossRecord?.hard_mode;
   return {
     nickname: res?.role?.nickname || '',
-    // 接口给的怪物名在 name_mi18n，绝境前缀在 hard_mode_name_mi18n（形如「将杀王棋•绝境」）
-    bossName: bossInfo.hard_mode_name_mi18n || bossInfo.name_mi18n || bossInfo.name || '将杀王棋',
+    // 只有 hard_mode=true 才取绝境名；普通战绩必须取 name_mi18n。
+    bossName: hardMode
+      ? (bossInfo.hard_mode_name_mi18n || bossInfo.name_mi18n || bossInfo.name || '将杀王棋')
+      : (bossInfo.name_mi18n || bossInfo.hard_mode_name_mi18n || bossInfo.name || '将杀王棋'),
     bossIcon: bossInfo.icon || '',
     bossStars: bossRecord?.star_num || 0,
     mobStars: recordBrief.mob_stars || 0,
