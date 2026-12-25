@@ -11,7 +11,7 @@ import {ShopService} from '../modules/coin_shop/files/utils/coinShopService.js'
 import {ShopClient,shopGood,exchangeOutcome} from '../modules/coin_shop/files/utils/coinShopClient.js'
 import {selectShopAccounts} from '../modules/coin_shop/files/utils/coinShopBinding.js'
 import {deliverPrivate,privateSender} from '../modules/coin_shop/files/utils/coinShopDelivery.js'
-import {shopHandler} from '../modules/coin_shop/files/utils/coinShopWeb.js'
+import {shopHandler,eliaShopHandler} from '../modules/coin_shop/files/utils/coinShopWeb.js'
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..')
 const identity={owner:'owner-a',user:'1001',bot:'2001'}
 const account={id:'3001',ck:'secret-not-for-browser',fingerprint:'f-a',uids:[{game:'gs',uid:'4001'}],label:'米游社3001'}
@@ -500,3 +500,24 @@ test('群聊确认前只返回指令，确认后仍检查当前账号绑定',asy
   assert.equal(final.statusCode,401);assert.equal(final.headers['Set-Cookie'],undefined)
   assert.equal(Object.keys(x.store.load().sessions).length,0);assert.equal(x.calls(),0)
 })
+
+test('Elia 路由适配：RouteRequest 静态资源、登录 cookie 与 CSRF 接口完整可用',async t=>{
+  const x=setup(t)
+  const handler=shopHandler({service:x.service,store:x.store,assets:path.join(root,'modules/coin_shop/files/resources/coin_shop')})
+  const elia=eliaShopHandler(handler,'/xhh-shop')
+  const page=await elia({method:'GET',path:'/xhh-shop',params:{rest:''},query:{},headers:{host:'shop.test'},ip:'127.0.0.1'})
+  assert.equal(page.status,200);assert.match(page.headers['content-type'],/text\/html/);assert.ok(Buffer.isBuffer(page.body))
+  const js=await elia({method:'GET',path:'/xhh-shop/app.js',params:{rest:'app.js'},query:{},headers:{},ip:'127.0.0.1'})
+  assert.equal(js.status,200);assert.match(js.headers['content-type'],/javascript/)
+  const anon=await elia({method:'GET',path:'/xhh-shop/api/me',params:{rest:'api/me'},query:{},headers:{},ip:'127.0.0.1'})
+  assert.equal(anon.status,401);assert.equal(JSON.parse(anon.body).ok,false)
+  const ticket=x.store.issue(identity)
+  const login=await elia({method:'POST',path:'/xhh-shop/api/login',params:{rest:'api/login'},query:{},headers:{host:'shop.test',origin:'http://shop.test','content-type':'application/json'},body:{ticket},ip:'127.0.0.1'})
+  assert.equal(login.status,200);const data=JSON.parse(login.body);assert.equal(data.ok,true)
+  const cookie=String(login.headers['set-cookie']).split(';')[0];assert.match(cookie,/^xhh_shop_session=/);assert.match(String(login.headers['set-cookie']),/Path=\/xhh-shop/)
+  const authed=await elia({method:'GET',path:'/xhh-shop/api/me',params:{rest:'api/me'},query:{},headers:{cookie},ip:'127.0.0.1'})
+  assert.equal(authed.status,200);assert.equal(JSON.parse(authed.body).data.accounts[0].id,account.id)
+  const logout=await elia({method:'POST',path:'/xhh-shop/api/logout',params:{rest:'api/logout'},query:{},headers:{host:'shop.test',cookie,origin:'http://shop.test','content-type':'application/json','x-shop-csrf':data.data.csrf},body:{},ip:'127.0.0.1'})
+  assert.equal(JSON.parse(logout.body).ok,true);assert.throws(()=>x.store.session(cookie.split('=')[1]))
+})
+

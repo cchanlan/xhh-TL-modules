@@ -9,7 +9,7 @@ const readCookie = (req,name=COOKIE) => String(req.headers.cookie||'').split(';'
 const same = (a,b) => {const x=Buffer.from(String(a||'')),y=Buffer.from(String(b||''));return x.length===y.length&&crypto.timingSafeEqual(x,y)}
 export function shopBaseUrl(config={},hostUrl='') {
   let url
-  try {url=new URL(String(config.coin_shop_public_url||hostUrl||''))}catch{throw new ShopError('商城访问地址未配置，请管理员在锅巴填写现有网页服务的外部地址。')}
+  try {url=new URL(String(config.coin_shop_public_url||hostUrl||''))}catch{throw new ShopError('商城访问地址未配置，请管理员在 config/config.yaml 填写 coin_shop_public_url。')}
   requireValue(['http:','https:'].includes(url.protocol)&&!url.username&&!url.password,'商城访问地址无效。')
   url.search='';url.hash='';url.pathname=SHOP_PATH+'/';return url.toString()
 }
@@ -80,5 +80,44 @@ export function shopHandler({service,store,assets,settings=()=>({}),now=Date.now
       if(!(error instanceof ShopError))globalThis.logger?.error?.('[小火花][商城] 请求异常：'+String(error?.name||'Error'))
       if(!res.headersSent)res.status(error instanceof ShopError?error.status:500).json({ok:false,code:error instanceof ShopError?error.code:'internal',message:error instanceof ShopError?error.message:'商城暂时无法完成此操作，请稍后重试。'})
     }
+  }
+}
+// Elia 的 RouteRequest 是框架无关的 { method, path, params, query, headers, body, ip }，
+// 不是 node 的 req/res；包一层继续复用同一份 shopHandler。路由仍挂在 SHOP_PATH 下，
+// cookie Path 与前端相对路径不变；根路径永远按挂载点 '/' 处理（Elia 会规范化尾斜杠）。
+export function eliaShopHandler(handler, mount = SHOP_PATH) {
+  return async request => {
+    const rest = String(request?.params?.rest || '')
+    const relative = rest ? '/' + rest : '/'
+    const headers = request?.headers || {}
+    const method = String(request?.method || 'GET').toUpperCase()
+    const req = {
+      method: method === 'HEAD' ? 'GET' : method,
+      path: relative,
+      originalUrl: mount + relative,
+      query: request?.query || {},
+      headers,
+      body: request?.body,
+      socket: { remoteAddress: request?.ip || '' },
+      secure: String(headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https',
+    }
+    const state = { statusCode: 200, headers: {}, body: undefined, sent: false }
+    const res = {
+      get headersSent() { return state.sent },
+      setHeader(name, value) { state.headers[String(name).toLowerCase()] = value },
+      getHeader(name) { return state.headers[String(name).toLowerCase()] },
+      status(code) { state.statusCode = code; return this },
+      json(data) {
+        state.headers['content-type'] ||= 'application/json; charset=utf-8'
+        state.body = JSON.stringify(data); state.sent = true; return this
+      },
+      end(data) { if (data !== undefined) state.body = data; state.sent = true; return this },
+    }
+    try { await handler(req, res) }
+    catch (error) {
+      globalThis.logger?.error?.('[小火花][商城] Elia 网页处理异常：' + String(error?.name || 'Error'))
+      if (!state.sent) return { status: 500, headers: state.headers, body: { ok: false, code: 'internal', message: '商城暂时无法完成此操作，请稍后重试。' } }
+    }
+    return { status: state.statusCode, headers: state.headers, body: state.body }
   }
 }

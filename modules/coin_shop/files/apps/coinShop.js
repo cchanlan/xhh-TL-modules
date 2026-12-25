@@ -7,7 +7,7 @@ export class coinShop extends plugin {
   constructor(){
     super({name:'[小火花]米游币商城',dsc:'个人商城与到点兑换预约',event:'message',priority:-900,rule:[{reg:'^\\s*[#＃]?米游币商城\\s*$',fnc:'open'},{reg:'^\\s*[#＃]?商城确认\\s*[0-9]{6}\\s*$',fnc:'confirm'}]})
   }
-  async init(){if(isModuleEnabled('coin_shop')){try{startShop()}catch(e){globalThis.logger?.warn?.('[小火花][商城] '+(e instanceof ShopError?e.message:'网页启动失败，请检查宿主支持。'))}}}
+  async init(){if(isModuleEnabled('coin_shop')){try{startShop(this.ctx)}catch(e){globalThis.logger?.warn?.('[小火花][商城] '+(e instanceof ShopError?e.message:'网页启动失败，请检查宿主支持。'))}}}
   async onUnload(){await stopShop()}
   async open(e){
     const group=isGroupMessage(e)
