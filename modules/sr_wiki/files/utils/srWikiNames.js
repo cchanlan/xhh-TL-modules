@@ -94,6 +94,16 @@ export async function resolveWikiName(index, name, category) {
   const allowed = categories[category]
   return [...(exact.get(key) || alias.get(key) || [])].filter(e => !category || allowed?.includes?.(e.category))
 }
+export function miaoRoleWikiCommand(message, original) {
+  for (const source of [original, message]) {
+    const match = String(source || '').trim().match(/^(?:#?[*]|#星铁)(.+)图鉴$/)
+    if (!match) continue
+    const name = match[1].replace(/^星铁/, '').trim()
+    if (name) return `#星铁${name}图鉴`
+  }
+  return ''
+}
+
 export function parseWikiCommand(message, priority, original) {
   const text = String(message || '').trim()
   const start = text.match(/^(?:#?\*|#星铁)/)

@@ -8,7 +8,8 @@ import { config, getImageFormat, getRenderScaleValue } from '../utils/pluginConf
 import { guardModule } from '../utils/modules.js'
 import { renderTpl, imageFormatForEvent } from '../utils/render.js'
 import { getWikiIndex, enrichWikiAssets, getWikiPage, refreshWikiIndex } from '../utils/srWikiClient.js'
-import { resolveWikiName, wikiCategory, parseWikiCommand } from '../utils/srWikiNames.js'
+import CharWiki from '../../miao-plugin/apps/wiki/CharWiki.js'
+import { resolveWikiName, wikiCategory, miaoRoleWikiCommand, parseWikiCommand } from '../utils/srWikiNames.js'
 import { normalizeWikiPage, paginateWiki } from '../utils/srWikiView.js'
 import { cacheName, imageType, readCache, writeCache, withWikiCache } from '../utils/srWikiCache.js'
 
@@ -58,6 +59,15 @@ export class srWiki extends plugin {
   async query(e) {
     const text = qqbotCommandText(e)
     const original = qqbotCommandText(e, e.original_msg ?? e.msg)
+    const miaoCommand = miaoRoleWikiCommand(text, original)
+    if (miaoCommand) {
+      const miaoEvent = Object.create(e)
+      Object.defineProperties(miaoEvent, {
+        msg: { configurable: true, writable: true, value: miaoCommand },
+        original_msg: { configurable: true, writable: true, value: miaoCommand },
+      })
+      if (CharWiki.check(miaoEvent)) return await CharWiki.wiki(miaoEvent)
+    }
     const priority = wikiPriority(loader, e, text, original)
     const command = parseWikiCommand(text, priority, original)
     if (isQQBot(e) && !command && priority?.length && !text.endsWith('帮助')) {
