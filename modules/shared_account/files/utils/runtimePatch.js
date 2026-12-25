@@ -217,6 +217,19 @@ async function ensureUser(e) {
  * 核心：确保 e.runtime 具备 miao MysApi 所需能力
  * @returns {Promise<object>} runtime
  */
+/**
+ * 宿主（Elia）用 Runtime.provide() 把 getMysApi / getMysInfo 等装在原型只读 getter 上；
+ * 直接赋值会抛 "Cannot set property getMysApi ... which has only a getter"。
+ * 在本条 e.runtime 上定义自有数据属性，效果等同原赋值，不影响其它消息和其它插件。
+ */
+function setRuntimeMethod(runtime, name, value) {
+  try {
+    Object.defineProperty(runtime, name, { value, configurable: true, writable: true, enumerable: true })
+  } catch (_) {
+    runtime[name] = value
+  }
+}
+
 export async function ensureRuntime(e, opts = {}) {
   if (!e) return null
 
@@ -244,7 +257,7 @@ export async function ensureRuntime(e, opts = {}) {
 
   if (!systemOk) {
     // 无 genshin：补齐 getMysInfo / getUid
-    runtime.getMysInfo = async function getMysInfoPolyfill(targetType = 'all') {
+    const getMysInfoPolyfill = async function getMysInfoPolyfill(targetType = 'all') {
       const key = String(targetType)
       if (this._mysInfo?.[key]) return this._mysInfo[key]
 
@@ -275,12 +288,14 @@ export async function ensureRuntime(e, opts = {}) {
       this._mysInfo[key] = mysInfo
       return mysInfo
     }
+    setRuntimeMethod(runtime, 'getMysInfo', getMysInfoPolyfill)
 
-    runtime.getUid = async function getUidPolyfill() {
+    const getUidPolyfill = async function getUidPolyfill() {
       const game = detectGame(e)
       const auth = await resolveAuth(e, { needCookie: false, game })
       return auth.uid || false
     }
+    setRuntimeMethod(runtime, 'getUid', getUidPolyfill)
 
     // 暴露 NoteUser 兼容
     if (!runtime.NoteUser) {
@@ -299,16 +314,18 @@ export async function ensureRuntime(e, opts = {}) {
    */
   if (!runtime._xhhLiteMysApi) {
     runtime._xhhLiteMysApi = true
-    runtime.getMysApi = async function getMysApiLite(targetType = 'all', option = {}, isSr = false) {
+    const getMysApiLite = async function getMysApiLite(targetType = 'all', option = {}, isSr = false) {
       const mys = await this.getMysInfo(targetType)
       if (!mys?.uid || !mys?.ckInfo?.ck) return false
       const game = isSr || e.isSr || option.game === 'sr' ? 'sr' : detectGame(e, option.game)
       return new LiteMysApi(mys.uid, mys.ckInfo.ck, { ...option, game, auth: { e, qq: mys.ckInfo.qq || mys.userId || resolveTargetQq(e) } })
     }
-    runtime.createMysApi = function createMysApiLite(uid, ck, option = {}, isSr = false) {
+    const createMysApiLite = function createMysApiLite(uid, ck, option = {}, isSr = false) {
       const game = isSr || option.game === 'sr' ? 'sr' : option.game || detectGame(e)
       return new LiteMysApi(uid, ck, { ...option, game, auth: { e, qq: resolveTargetQq(e) } })
     }
+    setRuntimeMethod(runtime, 'getMysApi', getMysApiLite)
+    setRuntimeMethod(runtime, 'createMysApi', createMysApiLite)
   }
 
   return runtime
