@@ -247,6 +247,24 @@
       color: #fff; font-size: 24rem; font-weight: 700; font-style: italic;
       text-shadow: 0 1rem 2rem rgba(150, 74, 0, .35);
     }
+    .bar.tier-green {
+      background-image:
+        repeating-linear-gradient(115deg, rgba(255,255,255,.24) 0 8rem, rgba(255,255,255,0) 8rem 18rem),
+        linear-gradient(90deg, #42aa60, #2d8a4f);
+      text-shadow: 0 1rem 2rem rgba(27, 105, 57, .38);
+    }
+    .bar.tier-purple {
+      background-image:
+        repeating-linear-gradient(115deg, rgba(255,255,255,.24) 0 8rem, rgba(255,255,255,0) 8rem 18rem),
+        linear-gradient(90deg, #9870e4, #7550c8);
+      text-shadow: 0 1rem 2rem rgba(72, 38, 144, .38);
+    }
+    .bar.tier-red {
+      background-image:
+        repeating-linear-gradient(115deg, rgba(255,255,255,.24) 0 8rem, rgba(255,255,255,0) 8rem 18rem),
+        linear-gradient(90deg, #eb686c, #d14351);
+      text-shadow: 0 1rem 2rem rgba(139, 31, 47, .38);
+    }
     .bar.ph {
       background-image:
         repeating-linear-gradient(115deg, rgba(255,255,255,.22) 0 8rem, rgba(255,255,255,0) 8rem 18rem),
@@ -346,7 +364,7 @@
       <div class="info">
         <div class="nm">{{it.name}}</div>
         <div class="track">
-          <div class="bar {{if it.placeholder}}ph{{/if}}" style="width:{{it.pct}}%">{{it.num}}</div>
+          <div class="bar {{if it.placeholder}}ph{{else if it.num <= 50}}tier-green{{else if it.num <= 74}}tier-purple{{else}}tier-red{{/if}}" style="width:{{it.pct}}%">{{it.num}}</div>
         </div>
       </div>
     </div>

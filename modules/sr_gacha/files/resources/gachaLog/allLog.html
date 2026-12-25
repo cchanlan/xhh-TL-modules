@@ -156,7 +156,7 @@
     .pst .v i { font-style: normal; font-size: 17rem; font-weight: 400; margin-left: 1rem; color: #7d7590; }
     .pst .l { margin-top: 6rem; font-size: 16rem; color: #8d86a0; }
 
-    /* 五星头像网格，右下角挂抽数 */
+    /* 五星头像网格，右下角挂抽数：50 抽内绿、51-74 紫、75+ 红 */
     .grid { display: flex; flex-wrap: wrap; gap: 10rem; }
     .rc {
       position: relative;
@@ -175,9 +175,13 @@
     .rc .num {
       position: absolute; right: 0; bottom: 0;
       padding: 1rem 6rem 2rem; border-radius: 8rem 0 8rem 0;
-      background: rgba(38, 32, 25, .82); color: #ffe7c4;
+      background: rgba(38, 32, 25, .82); color: #fff;
       font-size: 15rem; font-weight: 700; font-style: italic;
+      box-shadow: 0 1rem 4rem rgba(20, 16, 12, .26);
     }
+    .rc .num.tier-green { background: linear-gradient(135deg, #42aa60, #2d8a4f); }
+    .rc .num.tier-purple { background: linear-gradient(135deg, #9870e4, #7550c8); }
+    .rc .num.tier-red { background: linear-gradient(135deg, #eb686c, #d14351); }
     .empty { padding: 6rem 0 2rem; font-size: 17rem; color: #9aa0a8; }
 
     .foot {
@@ -240,7 +244,7 @@
       <div class="rc {{if it.isUp}}up{{/if}}">
         <img src="{{_miao_path}}{{it.icon}}" />
         {{if it.isUp}}<span class="tag">UP</span>{{/if}}
-        <span class="num">{{it.num}}</span>
+        <span class="num {{if it.num <= 50}}tier-green{{else if it.num <= 74}}tier-purple{{else}}tier-red{{/if}}">{{it.num}}</span>
       </div>
       {{/each}}
     </div>
