@@ -242,7 +242,7 @@
     <div class="grid">
       {{each p.five it}}
       <div class="rc {{if it.isUp}}up{{/if}}">
-        <img src="{{_miao_path}}{{it.icon}}" />
+        <img src="{{if it.icon.indexOf('https:') === 0}}{{it.icon}}{{else}}{{_miao_path}}{{it.icon}}{{/if}}" />
         {{if it.isUp}}<span class="tag">UP</span>{{/if}}
         <span class="num {{if it.num <= 50}}tier-green{{else if it.num <= 74}}tier-purple{{else}}tier-red{{/if}}">{{it.num}}</span>
       </div>

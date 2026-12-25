@@ -80,14 +80,41 @@ async function loadMiao() {
   return miaoModels
 }
 
-/** 名字 → miao 里的头像相对路径（/meta-sr/...），拿不到就空串 */
+const POOL_CACHE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../data/sr_gacha_pools.json')
+let poolIcons
+let poolIconsMtime = -1
+function getPoolIcon(name) {
+  try {
+    const mtime = fs.statSync(POOL_CACHE).mtimeMs
+    if (!poolIcons || mtime !== poolIconsMtime) {
+      const cache = JSON.parse(fs.readFileSync(POOL_CACHE, 'utf8'))
+      poolIcons = new Map()
+      for (const pools of Object.values(cache)) {
+        for (const entry of Object.values(pools || {})) {
+          for (const card of entry?.cards || []) {
+            const item = card?.up_item
+            if (item?.name && item?.icon && !poolIcons.has(item.name)) poolIcons.set(item.name, item.icon)
+          }
+        }
+      }
+      poolIconsMtime = mtime
+    }
+    return poolIcons.get(name) || ''
+  } catch {
+    return ''
+  }
+}
+
+/** 名字 → 优先取喵喵资源，缺失时用卡池缓存里的官方图标 */
 export async function getIcon(name, itemType) {
   const models = await loadMiao()
-  if (!models || !name) return ''
+  if (!name) return ''
   const isChar = itemType === '角色'
-  const meta = isChar ? models.Character?.get?.(name, 'sr') : models.Weapon?.get?.(name, 'sr')
-  const icon = (isChar ? meta?.imgs?.face : meta?.imgs?.icon) || ''
+  const meta = isChar ? models?.Character?.get?.(name, 'sr') : models?.Weapon?.get?.(name, 'sr')
+  const icon = (isChar ? meta?.imgs?.face : meta?.imgs?.icon) || getPoolIcon(name)
   if (!icon) return ''
+  if (icon.startsWith('https:')) return icon.startsWith('https://act-webstatic.mihoyo.com/') ? icon : ''
+  if (icon.startsWith('http:')) return ''
   /**
    * 模板里是 {{_miao_path}}{{icon}}，而 _miao_path 已经以 / 结尾（JiuLi runtime 注入）。
    * miao 的 face 有两种形态：

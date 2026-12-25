@@ -316,7 +316,7 @@
     <div class="recent-grid">
       {{each recent5 it}}
       <div class="rc {{if it.isUp}}up{{/if}}">
-        <img src="{{_miao_path}}{{it.icon}}" />
+        <img src="{{if it.icon.indexOf('https:') === 0}}{{it.icon}}{{else}}{{_miao_path}}{{it.icon}}{{/if}}" />
         {{if it.isUp}}<span class="tag">UP</span>{{/if}}
       </div>
       {{/each}}
@@ -333,13 +333,13 @@
     <div class="card-desc">仅展示最近 {{poolCards.length}} 个卡池期次</div>
     <div class="pools">
       {{each poolCards p}}
-      <div class="pool"{{if p.icon}} style="background-image: linear-gradient(100deg, #fdfaf4 0%, #f4ecdf 44%, rgba(242,231,213,.62) 68%, rgba(235,221,199,.12) 100%), url('{{_miao_path}}{{p.icon}}');"{{/if}}>
+      <div class="pool"{{if p.icon}} style="background-image: linear-gradient(100deg, #fdfaf4 0%, #f4ecdf 44%, rgba(242,231,213,.62) 68%, rgba(235,221,199,.12) 100%), url('{{if p.icon.indexOf('https:') === 0}}{{p.icon}}{{else}}{{_miao_path}}{{p.icon}}{{/if}}');"{{/if}}>
         <div class="pool-name">{{p.poolName}}</div>
         <div class="pool-total">累计 <b>{{p.total}}</b> 抽</div>
         {{if p.upCount}}
         <div class="pool-got">
           获得
-          {{if p.icon}}<img src="{{_miao_path}}{{p.icon}}" />{{/if}}
+          {{if p.icon}}<img src="{{if p.icon.indexOf('https:') === 0}}{{p.icon}}{{else}}{{_miao_path}}{{p.icon}}{{/if}}" />{{/if}}
           ×{{p.upCount}}
         </div>
         {{else}}
@@ -358,7 +358,7 @@
     {{each list it}}
     <div class="row">
       <div class="ava {{if it.placeholder}}ph{{/if}}{{if it.isUp}} up{{/if}}">
-        {{if it.placeholder}}<span class="qm">?</span>{{else}}<img src="{{_miao_path}}{{it.icon}}" />{{/if}}
+        {{if it.placeholder}}<span class="qm">?</span>{{else}}<img src="{{if it.icon.indexOf('https:') === 0}}{{it.icon}}{{else}}{{_miao_path}}{{it.icon}}{{/if}}" />{{/if}}
         {{if it.isUp}}<span class="tag">UP</span>{{/if}}
       </div>
       <div class="info">
