@@ -24,8 +24,13 @@ function writeParts(file,pack){
   }
 }
 const args=process.argv.slice(2)
-if(args.length>1||(args.length&&!/^--bump=[a-z][a-z0-9_]*(?:,[a-z][a-z0-9_]*)*$/.test(args[0])))throw new Error('用法：node scripts/build.mjs [--bump=模块id,模块id]')
-const bumps=new Set(args.length?args[0].slice('--bump='.length).split(','):[])
+let bumpValue='', distDir=''
+for(const arg of args){
+  if(/^--bump=[a-z][a-z0-9_]*(?:,[a-z][a-z0-9_]*)*$/.test(arg)){if(bumpValue)throw new Error('用法：node scripts/build.mjs [--bump=模块id,模块id] [--dist-dir=目录]');bumpValue=arg.slice('--bump='.length);continue}
+  if(/^--dist-dir=.+$/.test(arg)){if(distDir)throw new Error('用法：node scripts/build.mjs [--bump=模块id,模块id] [--dist-dir=目录]');distDir=arg.slice('--dist-dir='.length);continue}
+  throw new Error('用法：node scripts/build.mjs [--bump=模块id,模块id] [--dist-dir=目录]')
+}
+const bumps=new Set(bumpValue?bumpValue.split(','):[])
 const catalogPath=path.join(root,'catalog.json')
 const previous=fs.existsSync(catalogPath)?JSON.parse(fs.readFileSync(catalogPath,'utf8')):null
 if(previous&&(!Array.isArray(previous.modules)||previous.schema!==1))throw new Error('历史目录损坏，不能重置模块版本')
@@ -81,4 +86,38 @@ for(const id of fs.readdirSync(path.join(root,'packages'))){
   }
 }
 fs.writeFileSync(path.join(root,'catalog.json'),JSON.stringify(catalog,null,2)+'\n')
+
+function syncDistribution(directory){
+  const target=path.resolve(root,directory)
+  fs.mkdirSync(path.join(target,'packages'),{recursive:true})
+  fs.writeFileSync(path.join(target,'catalog.json'),JSON.stringify(catalog,null,2)+'\n')
+  const keep=new Set(['catalog.json'])
+  for(const module of catalog.modules){
+    const source=path.join(root,module.package),destination=path.join(target,module.package)
+    if(!fs.existsSync(source)) throw new Error('分发包不存在：'+module.package)
+    const parts=source+'.parts',destinationParts=destination+'.parts'
+    if(module.bytes>PART_SIZE){
+      if(fs.existsSync(destination)) fs.unlinkSync(destination)
+      if(!fs.existsSync(parts)) throw new Error('分发包分片目录不存在：'+module.package)
+      fs.mkdirSync(destinationParts,{recursive:true})
+      for(const name of fs.readdirSync(parts)) if(name.endsWith('.part')) fs.copyFileSync(path.join(parts,name),path.join(destinationParts,name))
+      keep.add(module.package+'.parts')
+    }else{
+      if(fs.existsSync(destinationParts)) fs.rmSync(destinationParts,{recursive:true,force:true})
+      fs.mkdirSync(path.dirname(destination),{recursive:true}); fs.copyFileSync(source,destination); keep.add(module.package)
+    }
+  }
+  const packageRoot=path.join(target,'packages')
+  if(fs.existsSync(packageRoot)) for(const moduleId of fs.readdirSync(packageRoot)){
+    const moduleDir=path.join(packageRoot,moduleId)
+    if(!fs.lstatSync(moduleDir).isDirectory()){fs.rmSync(moduleDir,{recursive:true,force:true});continue}
+    for(const name of fs.readdirSync(moduleDir)){
+      const relative=`packages/${moduleId}/${name}`
+      if(!keep.has(relative)) fs.rmSync(path.join(moduleDir,name),{recursive:true,force:true})
+    }
+    try{fs.rmdirSync(moduleDir)}catch{}
+  }
+  console.log(`Synced distribution ${target}`)
+}
+if(distDir) syncDistribution(distDir)
 console.log(`Built ${catalog.modules.length} packages; ${owned.size} owned files`)

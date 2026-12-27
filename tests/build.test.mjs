@@ -27,6 +27,18 @@ function fixture(t){
  build();return {dir,build,catalog,edit,get}
 }
 
+
+test('分发目录只同步当前包，大包只保留分片',t=>{
+ const f=fixture(t),dist=path.join(f.dir,'dist')
+ const random=crypto.randomBytes(700*1024).toString('base64')
+ f.edit('other',`export const payload=${JSON.stringify(random)}\n`)
+ f.build('--bump=other',`--dist-dir=${dist}`)
+ const c=JSON.parse(fs.readFileSync(path.join(dist,'catalog.json'))),m=c.modules.find(x=>x.id==='other')
+ assert.ok(m.bytes>512*1024)
+ assert.equal(fs.existsSync(path.join(dist,m.package)),false)
+ assert.equal(fs.existsSync(path.join(dist,m.package+'.parts')),true)
+ assert.equal(hash(fs.readFileSync(path.join(dist,'catalog.json'))),hash(fs.readFileSync(path.join(f.dir,'catalog.json'))))
+})
 test('相同内容重复构建保持目录、版本与包字节一致',t=>{
  const f=fixture(t),before=fs.readFileSync(path.join(f.dir,'catalog.json'))
  const packages=f.catalog().modules.map(m=>[m.package,hash(fs.readFileSync(path.join(f.dir,m.package)))])
