@@ -134,21 +134,44 @@ export function pickFloors(res, tag, type, Character) {
     floors: floorsOut,
   }
 }
-export function peakPayload(res) {
+function normalizePeakAvatars(avatars, Character) {
+  return (Array.isArray(avatars) ? avatars : []).map((avatar) => {
+    const out = { ...avatar }
+    const char = Character?.get?.(out.id, true)
+    if (char) {
+      out.name = out.name || char.name
+      out.abbr = out.abbr || char.abbr
+    }
+    return out
+  })
+}
+
+export function peakPayload(res, Character) {
   const record = res?.challenge_peak_records?.[0]
   if (!record?.has_challenge_record) return null
   const bossRecord = record?.boss_record || {}
   const mobRecords = record?.mob_records || []
   const mobInfos = record?.mob_infos || []
-  const hasBoss = Array.isArray(bossRecord?.avatars) && bossRecord.avatars.some(a => Number(a?.id) > 0)
+  const normalizedRecord = {
+    ...record,
+    boss_record: {
+      ...bossRecord,
+      avatars: normalizePeakAvatars(bossRecord.avatars, Character),
+    },
+    mob_records: mobRecords.map(recordItem => ({
+      ...recordItem,
+      avatars: normalizePeakAvatars(recordItem?.avatars, Character),
+    })),
+  }
+  const hasBoss = normalizedRecord.boss_record.avatars.some(a => Number(a?.id) > 0)
   const mobs = mobInfos
-    .map((info, idx) => ({ info, rec: mobRecords[idx] || {} }))
+    .map((info, idx) => ({ info, rec: normalizedRecord.mob_records[idx] || {} }))
     .filter(({ rec }) => Array.isArray(rec?.avatars) && rec.avatars.some(a => Number(a?.id) > 0))
   if (!hasBoss && !mobs.length) return null
   const rankList = ['ChallengePeakRankIconTypeNone', 'ChallengePeakRankIconTypeBronze', 'ChallengePeakRankIconTypeGold', 'ChallengePeakRankIconTypeSilver', 'ChallengePeakRankIconTypeUltra']
   const iconType = rankList.indexOf(res?.challenge_peak_best_record_brief?.challenge_peak_rank_icon_type)
   return {
-    record,
+    record: normalizedRecord,
     iconType: iconType < 0 ? 0 : iconType,
     brief: res?.challenge_peak_best_record_brief || {},
     source: res,
