@@ -3005,10 +3005,10 @@
       "dependencyVersions": {
         "shared_account": "2.1.9"
       },
-      "version": "2.1.22",
-      "package": "packages/coin_shop/2.1.22.xhmp",
-      "sha256": "46e191f17b9a852e662c1c778f9ddfe0880561b3183161a2d4b4d909a6716729",
-      "bytes": 80401,
+      "version": "2.1.23",
+      "package": "packages/coin_shop/2.1.23.xhmp",
+      "sha256": "19ebc04095d9c5da468bc05f032943454b8a1b3cba475be4c1cd518726b07311",
+      "bytes": 80528,
       "files": [
         {
           "path": "apps/coinShop.js",
@@ -3017,8 +3017,8 @@
         },
         {
           "path": "resources/coin_shop/app.js",
-          "size": 16301,
-          "sha256": "7409a493f6f2c99698408f42653349b2ac981a8548ece812f24f20a928dac35c"
+          "size": 16557,
+          "sha256": "954863dbf00f7dbe7e555db4dc52d1e6ca5b97674fc262dacf8ef6b9d4770d81"
         },
         {
           "path": "resources/coin_shop/index.html",

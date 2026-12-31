@@ -68,6 +68,7 @@ window.addEventListener('hashchange',()=>{
   const hash=new URLSearchParams(location.hash.slice(1))
   if(hash.has('group')||hash.has('ticket'))location.reload()
 })
+function accountOptionLabel(account){const names={gs:'原神',sr:'星铁',zzz:'绝区零'};const uids=(Array.isArray(account.uids)?account.uids:[]).map(({game,uid})=>`${names[game]||game||'游戏'} UID ${uid}`).join(' / ');return account.label+(uids?' · '+uids:'')}
 async function boot(){try{
   const hash=new URLSearchParams(location.hash.slice(1)),ticket=hash.get('ticket'),group=hash.get('group')
   if(group){
@@ -77,6 +78,6 @@ async function boot(){try{
     history.replaceState(null,'',location.pathname)
     await api('login',{body:{ticket}})
   }
-  const me=await api('me');state.csrf=me.csrf;state.accounts=me.accounts;state.plans=me.plans;state.account=me.accounts[0]?.id||'';if(!state.account){$('login-needed').hidden=false;throw new Error('未找到当前绑定的完整 CK，请 #扫码登录 后重新打开。')}$('account').replaceChildren(...me.accounts.map(a=>new Option(a.label+' · UID '+a.uids[0].uid,a.id)));$('content').hidden=false;$('logout').hidden=false;await Promise.all([loadGoods(),balance(),loadPlans()])}catch(e){$('login-needed').hidden=false;error(e.message)}}
+  const me=await api('me');state.csrf=me.csrf;state.accounts=me.accounts;state.plans=me.plans;state.account=me.accounts[0]?.id||'';if(!state.account){$('login-needed').hidden=false;throw new Error('未找到当前绑定的完整 CK，请 #扫码登录 后重新打开。')}$('account').replaceChildren(...me.accounts.map(a=>new Option(accountOptionLabel(a),a.id)));$('content').hidden=false;$('logout').hidden=false;await Promise.all([loadGoods(),balance(),loadPlans()])}catch(e){$('login-needed').hidden=false;error(e.message)}}
 for(const view of ['active','succeeded','history'])$('plans-'+view).addEventListener('click',()=>setPlanView(view));
 $('account').addEventListener('change',()=>{state.account=$('account').value;state.page=1;state.game='';$('detail').close();state.detail=null;Promise.all([loadGoods(),balance(),loadPlans()])});$('goods-tab').onclick=()=>setView('goods');$('plans-tab').onclick=()=>setView('plans');$('refresh').onclick=()=>Promise.all([loadGoods(),balance()]);$('refresh-plans').onclick=loadPlans;$('previous').onclick=()=>{if(state.page>1){state.page--;loadGoods()}};$('next').onclick=()=>{state.page++;loadGoods()};$('close-detail').onclick=()=>$('detail').close();$('logout').onclick=async()=>{try{await api('logout',{body:{}});location.reload()}catch(e){toast(e.message)}};setInterval(()=>{if(state.account&&state.view==='plans'&&!document.hidden)void loadPlans()},5000);void boot()
