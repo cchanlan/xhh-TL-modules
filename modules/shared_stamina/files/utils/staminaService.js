@@ -1361,10 +1361,10 @@ export class StaminaService extends plugin {
         await e.reply(`${subject}的${gameLabel} UID ${uid} 没有可用的米游社登录凭据，${loginTip}。`, quoteEnabled());
       return '没有';
     }
-    // sk 可能是纯 cookie：无扫码 stoken 的用户走 getstoken 的 SQLite 兜底，
-    // 只拿到 cookie_token/ltoken。体力 widget 接口靠 stoken 鉴权，纯 cookie 必被拒。
-    // 此时改走 cookie 版 dailyNote（与「全部深渊」同源，字段同名可直接复用后续流程）。
-    // 派遣通知按订阅 UID 查 dailyNote，避免不带 UID 的 widget 跨区服串号。
+    // 原神无论 stoken 还是纯 cookie 都走带 role_id/server 的 dailyNote：
+    // widget v2 只认米游社账号，不接收 UID；同一账号同时绑定官服与 B 服时，
+    // 两个请求会返回同一份默认角色体力。dailyNote 按当前 UID 精确区分区服。
+    // 星铁纯 cookie 仍走 dailyNote；其他情况保留原 widget 路径。
     if (game === 'gs' && opts.expeditionOnly) {
       const result = await this.expeditionNote(e, uid, sk, qq, { fresh: true }).catch(() => false);
       if (result?.retcode !== 0 || !Array.isArray(result.data?.expeditions)) return false;
@@ -1373,11 +1373,12 @@ export class StaminaService extends plugin {
     const hasStoken = /stoken=/.test(sk);
     const canCookieFallback =
       /cookie_token=|ltoken=|account_id=/.test(sk) && game !== 'zzz';
+    const useUidScopedDailyNote = game === 'gs' || (!hasStoken && canCookieFallback);
 
     let headers = getHeaders(e, sk, false);
     let res;
-    if (!hasStoken && canCookieFallback) {
-      // 纯 cookie：直接走 dailyNote，不浪费一次注定失败的 widget 请求
+    if (useUidScopedDailyNote) {
+      // 原神及纯 cookie 账号走指定角色的 dailyNote，避免账号级 widget 跨区服复用默认角色。
       res = await this.noteViaCookie(e, game, sk, uid, qq, ck => { sk = ck; headers.Cookie = ck; });
     } else {
       let url =
