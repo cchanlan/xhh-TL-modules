@@ -149,14 +149,16 @@ test('发送回执迟到失败可重试，但取消后的迟到成功不能复�
 function identityHarness({binding=true,owner=true,uids=['100000001'],ck='cookie_token=own-token;account_id=own;',fallback='',hidden=false}={}) {
  const source=fs.readFileSync(path.join(root,'modules/shared_stamina/files/utils/staminaService.js'),'utf8'),a=source.indexOf("  async note(e, game = 'gs'"),b=source.indexOf('\n  /**',a),calls=[];
  const ctx={GAME_LABEL:{gs:'原神'},logger:{debug(){}},getHiddenUids:async()=>{if(hidden)assert.fail('派遣订阅不应读取体力隐藏设置');return new Set()},getAliveMysIds:async()=>({hasRow:binding,ids:new Set(['own'])}),hasRuntimeBinding:()=>false,createUser:async()=>({getUid:()=> '100000001',mysUsers:owner?{own:{uids:{gs:uids}}}:{}}),getstoken:async()=>ck,cookiePart:(s,k)=>s.split(';').map(v=>v.trim()).find(v=>v.startsWith(k+'='))?.slice(k.length+1)||'',resolveAuth:async()=>({ck:fallback}),getHeaders:()=>({}),fetch:async()=>assert.fail('不应走 widget')};
- vm.createContext(ctx);vm.runInContext('class Service {'+source.slice(a,b)+'};globalThis.Service=Service',ctx);const service=new ctx.Service();service.expeditionNote=async(_e,uid,cookie)=>{calls.push({uid,cookie});return {retcode:0,observedAt:now,data:{expeditions:[role(1)]}}};service.noteViaCookie=async(_e,_g,cookie,uid)=>{calls.push({uid,cookie});return {retcode:0,data:{uid:'100000001',expeditions:[role(1)]}}};service.finishNote=async(_e,_game,res,uid)=>({...res.data,uid:String(uid)});return {service,calls,ctx,query:()=>service.note({user_id:'u'},'gs',true,'u',null,{expeditionOnly:true})}
+ vm.createContext(ctx);vm.runInContext('class Service {'+source.slice(a,b)+'};globalThis.Service=Service',ctx);const service=new ctx.Service();service.expeditionNote=async(_e,uid,cookie)=>{calls.push({uid,cookie});return {retcode:0,observedAt:now,data:{expeditions:[role(1)]}}};service.noteViaCookie=async(_e,_g,cookie,uid)=>{calls.push({uid,cookie});return {retcode:0,data:{uid:'100000001',expeditions:[role(1)]}}};service.finishNote=async()=>assert.fail('订阅不能走渲染附加请求');return {service,calls,ctx,query:()=>service.note({user_id:'u'},'gs',true,'u',null,{expeditionOnly:true})}
 }
 test('同一米游社账号的官服与B服体力分别按请求UID查询dailyNote',async()=>{
  const h=identityHarness({uids:['100000001','500000001'],ck:'stuid=own;ltuid=own;stoken=shared;'});
  h.service.expeditionNote=async()=>assert.fail('普通体力查询不应走派遣专用路径');
+ h.service.noteViaCookie=async(_e,_g,ck,uid)=>{h.calls.push({uid,cookie:ck});return {retcode:0,data:{current_resin:uid.startsWith('1')?45:187}}};
+ h.service.finishNote=async(_e,_game,res,uid)=>({...res.data,uid:String(uid)});
  const official=await h.service.note({user_id:'u'},'gs',true,'u','100000001');
  const bili=await h.service.note({user_id:'u'},'gs',true,'u','500000001');
- assert.equal(official.uid,'100000001');assert.equal(bili.uid,'500000001');
+ assert.equal(official.uid,'100000001');assert.equal(bili.uid,'500000001');assert.equal(official.current_resin,45);assert.equal(bili.current_resin,187);
  assert.deepEqual(h.calls.map(x=>x.uid),['100000001','500000001']);
  assert.ok(h.calls.every(x=>x.cookie==='stuid=own;ltuid=own;stoken=shared;'));
 })

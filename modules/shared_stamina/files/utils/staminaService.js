@@ -1479,10 +1479,8 @@ export class StaminaService extends plugin {
       data.expeditions_ = data.expeditions.length > 0 && data.expeditions.every(v => v.status === 'Finished');
     }
 
-    // 标注这份数据实际来自哪个米游社账号（stoken/CK 的属主 stuid）。
-    // 原神体力 widget 接口不带 uid、只认 stoken 所属账号：两个不同的请求 UID
-    // 若选到同一把凭证，返回的其实是同一个账号的体力。调用方（体力推送去重）
-    // 需要按「真实账号」而非「请求 UID」判重，否则拦不住重复推送。
+    // 标注凭据所属米游社账号，供到期提醒记录与排障使用。
+    // 账号不等于游戏角色：原神 dailyNote 已按 UID 查询，同账号官服/B服必须独立推送。
     // 用不可枚举属性挂载：不进 JSON / 不被 {...data} 带走，渲染层零影响。
     const ownerSid =
       cookiePart(headers?.Cookie || '', 'stuid') ||
@@ -1841,6 +1839,25 @@ export class StaminaService extends plugin {
 
   async noteViaCookie(e, game, cookie, uid, qq = e.originalUserId || e.user_id, onSuccess) {
     try {
+      // 扫码可能只存 stoken，dailyNote 需要角色所属账号的网页 CK，不能直接塞 stoken。
+      // 共用既有换票缓存；缓存只共享凭据，响应仍逐 UID 请求，绝不共享体力快照。
+      if (game === 'gs' && !/cookie_token=|ltoken=/.test(cookie || '')) {
+        const sid = cookiePart(cookie, 'stuid') || cookiePart(cookie, 'ltuid') || cookiePart(cookie, 'account_id');
+        if (!sid || !cookiePart(cookie, 'stoken')) return false;
+        const belongsToOwner = ck => {
+          const ids = ['stuid', 'ltuid', 'account_id'].map(key => cookiePart(ck || '', key)).filter(Boolean);
+          return ids.length > 0 && ids.every(id => id === sid) && /cookie_token=|ltoken=/.test(ck);
+        };
+        let ck;
+        try { ck = await redis.get('xhh:transformer_ck:' + sid); } catch (_) {}
+        if (!belongsToOwner(ck)) {
+          ck = await stokenToCookie({ stuid: sid, stoken: cookiePart(cookie, 'stoken'), mid: cookiePart(cookie, 'mid'), ck_stoken: cookie });
+          if (belongsToOwner(ck)) redisSetEx('xhh:transformer_ck:' + sid, ck, 3600).catch(() => {});
+        }
+        if (!belongsToOwner(ck)) return false;
+        cookie = ck;
+        await onSuccess?.(ck);
+      }
       const api = new LiteMysApi(uid, cookie, { game, log: false, auth: { e, qq, onSuccess } });
       // dailyNote 必须带 x-rpc-device_fp，否则米游社回 5003。
       //
@@ -1882,7 +1899,11 @@ export class StaminaService extends plugin {
       // stamina_recover_time/current_train_score/current_rogue_score/expeditions…），
       // 直接透传即可接回 note() 后续流程。level 由 getGameDate 补齐，
       // gs 缺 week_active_progress 时 buildStaminaData 自动回退到每日委托。
-      if (game === 'gs') Object.defineProperty(res, '_expeditionExact', { value: true });
+      if (game === 'gs') {
+        // 接口若显式报告了其它角色，拒绝把那份体力标成请求 UID。
+        if (res.data.uid != null && String(res.data.uid) !== String(uid)) return false;
+        Object.defineProperty(res, '_expeditionExact', { value: true });
+      }
       return res;
     } catch (err) {
       logger.debug?.(`[xhh-TL][noteViaCookie][${game}] ${err?.message}`);

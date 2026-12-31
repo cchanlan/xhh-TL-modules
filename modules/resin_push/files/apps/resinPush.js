@@ -459,17 +459,14 @@ export class resinPush extends StaminaPushService {
     const scale = getRenderScaleStyle(cfg, 1.0)
     const tl = new TL()
 
-    // 同一轮去重：同一 QQ 的同一真实账号只推一次。
-    // 「主号推送」监控主 UID，「全推送」监控名下全部 UID（必然含主 UID），
-    // 两者同开时主 UID 会被两条循环各推一次 → 重复@发图。
-    // key 用 qq+game+真实账号：优先 item._ownerSid（凭证属主 stuid，由 TL.note 挂载），
-    // 缺失时退回请求 UID 保持旧行为。用属主而非请求 UID 是因为原神体力 widget 接口
-    // 不带 uid、只认 stoken 所属账号——全推送里两个不同 UID 若选到同一把凭证，
-    // 拿到的其实是同一个账号的体力，按请求 UID 判重永远撞不上。
-    // 不同 QQ 共用同一账号时仍各自@（key 含 qq，互不影响）。
+    // 主号与全 UID 订阅监控到同一角色时只推一次；原神角色按 UID 区分，
+    // 同一米游社账号下官服/B服不是同一个角色，不能按凭据属主合并。
+    // 其它游戏保留既有账号级去重；不同 QQ 仍各自收到提醒。
     const pushedUids = new Set()
     const pushKey = (qq, game, id) => `${qq}:${game}:${id}`
-    const realId = (item, fallbackUid) => String(item?._ownerSid || fallbackUid)
+    const realId = (game, item, fallbackUid) => String(game === 'gs'
+      ? (item?.uid || fallbackUid)
+      : (item?._ownerSid || fallbackUid))
 
     for (const game of GAMES) {
       if(!taskIsCurrent())return
@@ -507,7 +504,7 @@ export class resinPush extends StaminaPushService {
             const ok = await this.pushOne(tl, qq, game, sub, item, scale)
             if (ok) {
               // 主号推送先跑：标记该真实账号已推，后面全推送循环遇到同账号直接跳过
-              pushedUids.add(pushKey(qq, game, realId(item, item.uid)))
+              pushedUids.add(pushKey(qq, game, realId(game, item, item.uid)))
               sub.armed = false
               armedChanges.push({ key: game, qq, armed: false })
             }
@@ -545,7 +542,7 @@ export class resinPush extends StaminaPushService {
               // 同一 QQ 的该真实账号本轮已被「主号推送」推过 → 跳过，避免重复@发图。
               // 仍照常把 armed 置 false 落盘，行为与推送后一致（回落再重新武装），
               // 否则每轮都会尝试推一次、每轮被拦，状态永远停在 armed。
-              const rid = realId(item, uid)
+              const rid = realId(game, item, uid)
               if (pushedUids.has(pushKey(qq, game, rid))) {
                 state.armed = false
                 armedChanges.push({ key: ALL_KEY(game), qq, uid, armed: false })
@@ -628,7 +625,7 @@ export class resinPush extends StaminaPushService {
     // 补不到就用手上的基础数据出图，别让整条推送栽在这一步。
     if (item?._detailSkipped && game !== 'ww') {
       try {
-        const full = await tl.note(fakeE, game, true, null, forceUid)
+        const full = await tl.note(fakeE, game, true, null, forceUid || item?.uid || null)
         if (full && typeof full === 'object') item = full
       } catch (err) {
         logger?.debug?.(`[xhh-TL][体力推送] 补明细失败 ${qq}: ${err?.message}`)
@@ -662,7 +659,7 @@ export class resinPush extends StaminaPushService {
       if(!taskIsCurrent()||!current())return false
       await replyToContact(fakeE, group, [mention(sub.user || qq), ` ${tip}\n`, imgSeg])
       // 带上 UID 与真实账号：多账号/全推送排查重复推送时，光有 QQ 分不清是哪个号。
-      // uid=请求的 UID，sid=实际返回数据的凭证属主（两者不一致即说明选号串了）。
+      // uid=原神角色 UID，sid=米游社账号；同一 sid 可以合法拥有不同区服的多个 UID。
       const logUid = forceUid || item?.uid || '?'
       const sid = item?._ownerSid
       logger?.mark?.(
