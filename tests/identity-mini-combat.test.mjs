@@ -49,3 +49,28 @@ test('五张图均有头像昵称UID，所有既有字段完整保留',()=>{
 });
 test('天赋兼容数值、字符串与level/original对象，不补猜测值',()=>{const h=helpers();for(const [input,expected] of [[8,8],['10',10],[{level:11},11],[{original:9},9],[null,''],[false,'']])assert.equal(h.readTalent(input),expected);});
 test('未知套装字段不清空已有套装缓存',()=>{const h=helpers(),map={1:gear};h.mergeCharacterData(map,[{id:1,relics:[{name:'仅有单件名',icon:'one.png'}]}],true);assert.equal(map[1].artisSet.name,'套装4');});
+
+test('米游社套装为空时读取同一角色的真实面板套装',()=>{
+ const h=helpers(),set={name:'面板4',imgs:['panel.webp']};
+ const player={getAvatarData:()=>({1:{...gear,artisSet:{imgs:[]}}}),getAvatar:id=>({isProfile:true,artis:{getSetData:()=>set}})};
+ const map=h.readCachedAvatarData(player,['1']);assert.equal(map[1].artisSet,set);assert.equal(map[1].cachedArtis,true);
+ const card=h.resolveAvatarCard({avatar_id:1,avatar_type:1},map);assert.equal(card.artis.imgs[0],'panel.webp');assert.equal(card.cachedArtis,true);
+ for(const type of [2,3]){const guest=h.resolveAvatarCard({avatar_id:1,avatar_type:type},map);assert.equal(guest.artis,null);assert.equal(guest.cachedArtis,false);}
+});
+test('已有米游社套装不被面板覆盖，旧框架无面板接口也可用',()=>{
+ const h=helpers();let calls=0;
+ assert.equal(h.readCachedAvatarData({getAvatarData:()=>({1:gear}),getAvatar:()=>{calls++;}},[1])[1].artisSet,gear.artisSet);assert.equal(calls,0);
+ assert.ok(h.readCachedAvatarData({getAvatarData:()=>({1:{...gear,artisSet:null}})},[1])[1]);
+});
+test('最新套装清除缓存标识，未知单件字段仍保留真实缓存',()=>{
+ const h=helpers(),map={1:{...gear,cachedArtis:true}};
+ h.mergeCharacterData(map,[{id:1,relics:[{set:'新套装',icon:'fresh.webp'}]}],true);
+ assert.equal(map[1].cachedArtis,false);assert.equal(map[1].artisSet.imgs[0],'fresh.webp');
+});
+
+test('武器星级来自武器自身，不跟随五星角色且保留旧版rarity',()=>{
+ const h=helpers();
+ for(const [weapon,expected] of [[{name:'四星武器',star:4},4],[{name:'五星武器',rarity:5},5],[{name:'未知'},0]]){
+  const a=h.resolveAvatarCard({avatar_id:1,rarity:5},{1:{...gear,weapon}});assert.equal(a.weapon.star,expected);
+ }
+});

@@ -76,6 +76,7 @@ function resolveAvatarCard(avatar, avatarDataMap = {}) {
       name: ow.name || ow.abbr || '',
       abbr: ow.abbr || ow.name || '',
       affix: ow.affix,
+      star: Number(ow.star ?? ow.rarity) || 0,
       img: faceUrl(ow.img || ow.icon || ow.imgs?.icon || ''),
     }
   }
@@ -101,6 +102,7 @@ function resolveAvatarCard(avatar, avatarDataMap = {}) {
     type,
     typeLabel,
     detailSource: type === 1 ? (own.detailSource || 'missing') : 'report',
+    cachedArtis: type === 1 && !!own.cachedArtis,
     weapon,
     artis,
     talent: {
@@ -117,6 +119,28 @@ function normalizeCharacterResponse(response) {
   const data = response.data && !response.avatars && !response.list ? response.data : response
   const list = Array.isArray(data.avatars) ? data.avatars : Array.isArray(data.list) ? data.list : []
   return list.filter(entry => entry && typeof entry === 'object').map(entry => ({ ...entry, ...(entry.base || {}) })).filter(entry => entry.id || entry.avatar_id)
+}
+
+// getDetail 的 artisSet 来自 mysArtis；面板导入的套装只在 artis 中，不能把空套装当成没装备。
+function readCachedAvatarData(player, ids) {
+  const map = {}
+  const cached = player.getAvatarData(ids) || {}
+  for (const [key, value] of Object.entries(cached)) {
+    if (!value?.id) continue
+    const next = { ...value, detailSource: 'cached' }
+    if (!next.artisSet?.imgs?.some(Boolean)) {
+      try {
+        const avatar = player.getAvatar?.(value.id || key)
+        const set = avatar?.isProfile ? avatar.artis?.getSetData?.() : null
+        if (set?.imgs?.some(Boolean)) {
+          next.artisSet = set
+          next.cachedArtis = true
+        }
+      } catch (err) { logger.debug('[xhh][miniRoleCombat] 读取面板套装跳过:', err?.message) }
+    }
+    map[String(value.id || key)] = next
+  }
+  return map
 }
 
 function mergeCharacterData(map, entries, freshEquipment = false) {
@@ -136,13 +160,13 @@ function mergeCharacterData(map, entries, freshEquipment = false) {
     if (Array.isArray(entry.relics) && entry.relics.length) {
       const sets = new Map()
       for (const relic of entry.relics) {
-        const name = relic.set?.name || relic.set_name || ''
+        const name = relic.set?.name || (typeof relic.set === 'string' ? relic.set : '') || relic.set_name || ''
         if (!name) continue
         const set = sets.get(name) || { name, count: 0, img: relic.icon || relic.img || '' }
         set.count++; sets.set(name, set)
       }
       const selected = [...sets.values()].sort((a, b) => b.count - a.count).slice(0, 2)
-      if (selected.length) next.artisSet = { names: selected.map(s => s.name), name: selected.map(s => s.name + '×' + s.count).join(' + '), imgs: selected.map(s => s.img).filter(Boolean) }
+      if (selected.length) { next.cachedArtis = false; next.artisSet = { names: selected.map(s => s.name), name: selected.map(s => s.name + '×' + s.count).join(' + '), imgs: selected.map(s => s.img).filter(Boolean) } }
     }
     if (entry.talent) next.talent = entry.talent
     next.detailSource = freshEquipment && (entry.weapon?.id || entry.weapon?.name || entry.relics?.length) ? 'fresh' : (old.detailSource || 'missing')
@@ -288,10 +312,7 @@ export class miniRoleCombat extends plugin {
 
     const avatarDataMap = {}
     try {
-      const cached = player.getAvatarData(uniqIds) || {}
-      for (const [key, value] of Object.entries(cached)) {
-        if (value?.id) avatarDataMap[String(value.id || key)] = { ...value, detailSource: 'cached' }
-      }
+      Object.assign(avatarDataMap, readCachedAvatarData(player, uniqIds))
     } catch (err) {
       logger.debug('[xhh][miniRoleCombat] 读取角色缓存失败:', err?.message)
     }

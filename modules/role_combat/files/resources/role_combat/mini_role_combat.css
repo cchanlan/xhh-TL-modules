@@ -31,7 +31,6 @@
 .gear img.weapon{width:70rem;height:106rem}
 .gear .guestnote{font-size:16rem;color:#54756b}
 .gear img+img{margin-left:0}
-.source{font-size:15rem;color:var(--sub)}
 .targets{border-left:1rem solid #e1d5c4;display:flex;flex-direction:column;justify-content:center;align-items:stretch;gap:8rem;padding-left:23rem;position:relative}
 .targets h4{font-size:17rem;line-height:1.35;color:var(--accentink);letter-spacing:3rem;display:flex;gap:11rem;align-items:center;justify-content:center;font-weight:600}
 .targets h4:before,.targets h4:after{content:'';width:26rem;height:1rem;background:var(--ruling)}
@@ -49,9 +48,28 @@
 body{width:1080rem}
 .gear img.tilt{width:64rem;height:104rem;transform:rotate(31deg);margin:0}
 .gear img.weapon{object-fit:contain}
-.gear:has(img:nth-child(3)){gap:3rem}
-.gear:has(img:nth-child(3)) img:not(.weapon){width:44rem;height:44rem;margin-left:0}
 .targets.multi .target{flex-wrap:wrap}
 .target b{flex:1;min-width:0}
 .stageheader{min-height:44rem;height:auto}
 .actor h3{overflow-wrap:anywhere}
+
+/* 武器与每个圣遗物套装使用完全相同的方框，始终横向并排。 */
+.gear{height:80rem;gap:4rem;flex-wrap:nowrap}
+.gear .gear-frame{display:flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;position:relative;width:50rem;height:50rem;border:1rem solid #c4a570;border-radius:8rem;background:linear-gradient(145deg,#fffdf6d9,#eee2cd80);box-shadow:inset 0 0 0 3rem #fffdf566,0 2rem 5rem #8e6e3f12}
+.gear .relic-frame{border-color:#b8a1c6;background:linear-gradient(145deg,#fffafed9,#e9e0f080)}
+.gear .gear-frame img,.gear .gear-frame img.tilt{width:44rem;height:44rem;object-fit:contain;transform:none;margin:0}
+.theme-dark .gear .gear-frame{border-color:#ac9062;background:linear-gradient(145deg,#3f3a40,#2b2934);box-shadow:inset 0 0 0 3rem #e4c8980d}
+.theme-dark .gear .relic-frame{border-color:#9580ab;background:linear-gradient(145deg,#41384c,#2b2934)}
+
+/* 装备底色：五星武器及全部圣遗物金色，四星武器紫色；不跟随角色星级。 */
+.gear .gear-frame.weapon-frame.rarity-5,.gear .gear-frame.relic-frame{border-color:#b8935e;background:linear-gradient(135deg,#89634b,#c49d67);box-shadow:inset 0 0 0 2rem #ffe4ae2b,0 2rem 5rem #7453321c}
+.gear .gear-frame.weapon-frame.rarity-4{border-color:#9680ad;background:linear-gradient(135deg,#665477,#a18bb9);box-shadow:inset 0 0 0 2rem #eadcff2b,0 2rem 5rem #59416c1c}
+
+/* 武器使用装备图标放大裁切，细长武器不再为露全而缩小；遗物不放大。 */
+.gear .gear-frame.weapon-frame{overflow:hidden}
+.gear .gear-frame.weapon-frame img{width:68rem;height:68rem;object-fit:contain;flex:none;transform:none;margin:0}
+
+/* 2+2套装在同一个遗物框内左上/右下错位叠放，保持与武器框等大。 */
+.gear .gear-frame.relic-pair{overflow:hidden}
+.gear .gear-frame.relic-pair img{position:absolute;width:36rem;height:36rem;left:0;top:0;z-index:1}
+.gear .gear-frame.relic-pair img:nth-child(2){left:auto;top:auto;right:0;bottom:0;z-index:2}

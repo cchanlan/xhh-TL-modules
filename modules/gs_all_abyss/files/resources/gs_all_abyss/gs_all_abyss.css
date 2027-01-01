@@ -140,8 +140,6 @@ footer span{color:var(--sub)}
 .role .heading time{font-size:20rem}
 
 .gear .weapon.tilt{width:78rem;height:104rem;transform:rotate(31deg);margin:0}
-.gear:has(img:nth-child(3)){gap:4rem}
-.gear:has(img:nth-child(3)) .relic{width:56rem;height:56rem}
 .account strong{display:block;overflow-wrap:anywhere;max-width:610rem}
 .empty{color:var(--sub);padding:32rem 0}
 .face{flex:none}
@@ -178,3 +176,24 @@ body.modes-1 footer>.rule{display:none}
 body.modes-1 footer>b{white-space:nowrap}
 body.modes-1 footer>span{order:3;flex-basis:100%}
 body.modes-1 footer>strong{margin-left:auto}
+
+/* 武器与每个圣遗物套装使用完全相同的方框，始终横向并排。 */
+.gear{height:80rem;gap:4rem;flex-wrap:nowrap}
+.gear .gear-frame{display:flex;align-items:center;justify-content:center;flex:none;box-sizing:border-box;position:relative;width:50rem;height:50rem;border:1rem solid #c4a570;border-radius:8rem;background:linear-gradient(145deg,#fffdf6d9,#eee2cd80);box-shadow:inset 0 0 0 3rem #fffdf566,0 2rem 5rem #8e6e3f12}
+.gear .relic-frame{border-color:#b8a1c6;background:linear-gradient(145deg,#fffafed9,#e9e0f080)}
+.gear .gear-frame img,.gear .gear-frame img.tilt{width:44rem;height:44rem;object-fit:contain;transform:none;margin:0}
+.theme-dark .gear .gear-frame{border-color:#ac9062;background:linear-gradient(145deg,#3f3a40,#2b2934);box-shadow:inset 0 0 0 3rem #e4c8980d}
+.theme-dark .gear .relic-frame{border-color:#9580ab;background:linear-gradient(145deg,#41384c,#2b2934)}
+
+/* 装备底色：五星武器及全部圣遗物金色，四星武器紫色；不跟随角色星级。 */
+.gear .gear-frame.weapon-frame.rarity-5,.gear .gear-frame.relic-frame{border-color:#b8935e;background:linear-gradient(135deg,#89634b,#c49d67);box-shadow:inset 0 0 0 2rem #ffe4ae2b,0 2rem 5rem #7453321c}
+.gear .gear-frame.weapon-frame.rarity-4{border-color:#9680ad;background:linear-gradient(135deg,#665477,#a18bb9);box-shadow:inset 0 0 0 2rem #eadcff2b,0 2rem 5rem #59416c1c}
+
+/* 武器使用装备图标放大裁切，细长武器不再为露全而缩小；遗物不放大。 */
+.gear .gear-frame.weapon-frame{overflow:hidden}
+.gear .gear-frame.weapon-frame img{width:68rem;height:68rem;object-fit:contain;flex:none;transform:none;margin:0}
+
+/* 2+2套装在同一个遗物框内左上/右下错位叠放，保持与武器框等大。 */
+.gear .gear-frame.relic-pair{overflow:hidden}
+.gear .gear-frame.relic-pair img{position:absolute;width:36rem;height:36rem;left:0;top:0;z-index:1}
+.gear .gear-frame.relic-pair img:nth-child(2){left:auto;top:auto;right:0;bottom:0;z-index:2}

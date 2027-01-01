@@ -33,12 +33,13 @@ test('缺第 12 层不拿低层替代，没有战报也不伪造战绩',()=>{
  assert.doesNotMatch(out,/class="room unit"/)
  assert.doesNotMatch(show(report([])),/column abyss|column hard|column role|无深渊数据/)
 })
-test('角色卡优先完整武器，试用不借装备，赋光限危战',()=>{
+test('角色卡优先裁切武器图标并保留立绘回退，试用不借装备，赋光限危战',()=>{
  const card=(a,highlightUp)=>render('gs_all_abyss','gs_all_abyss/char-mcard',{a,highlightUp})
  const a={id:3,cons:0,name:'甲',isUp:true,weapon:{img:'icon.png',art:{img:'art.webp'}},artis:{imgs:['set.png']}}
- assert.match(card(a,true),/赋光 UP[\s\S]*0命[\s\S]*art.webp[\s\S]*set.png/)
- assert.doesNotMatch(card(a,false),/赋光 UP|icon.png/)
- assert.doesNotMatch(card({...a,typeLabel:'助演'},false),/art.webp|set.png|0命/)
+ assert.match(card(a,true),/赋光 UP[\s\S]*0命[\s\S]*icon.png[\s\S]*set.png/)
+ assert.doesNotMatch(card(a,false),/赋光 UP|art.webp/)
+ assert.match(card({...a,weapon:{img:'',art:{img:'art.webp'}}},false),/art.webp/)
+ assert.doesNotMatch(card({...a,typeLabel:'助演'},false),/art.webp|icon.png|set.png|0命/)
  assert.equal((html.match(/highlightUp:true/g)||[]).length,1)
  assert.match(html,/ch\.avatars a\}\}\{\{include characterTemplate, \{a:a,highlightUp:true/)
 })

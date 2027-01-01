@@ -13,15 +13,15 @@
 <div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M20 10a13 13 0 1 0 .1 0 M16 4h8M30 14l4-4M20 16v8l6 3"/></svg><div><span>总耗时</span><strong>{{totalTime}}<small> 秒</small></strong></div></div>
 <div class="metric"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"><path d="M20 37Q-1 21 6 9Q17 10 20 21Q23 10 34 9Q41 21 20 37ZM20 20Q11 12 20 2Q29 12 20 20ZM11 20l9 12 9-12"/></svg><div><span>幻剧之花</span><strong>{{coin}}<small> </small></strong></div></div>
 </div>
-{{if detailUnavailable}}<p class="note">角色资料暂未完整刷新，保留战报及可用缓存。未取得的装备显示“—”。</p>{{/if}}
+{{if detailUnavailable}}<p class="note">部分角色资料暂未完整取得，缺失的装备显示“—”。</p>{{/if}}
 {{each stages s}}<section class="stage {{s.kind}}" data-stage="{{s.key}}"><div class="stageheader"><h2 class="chapter"><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg>{{s.title}}</h2><div class="result"><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg>{{if s.kind==='tarot'}}{{s.is_get_medal?'已获圣牌':'未获圣牌'}}{{else}}{{s.is_get_medal?'已获星章':'未获星章'}}{{/if}}</div><div class="rule"></div><div class="time"><span>通关</span>{{s.finish_time || '—'}}</div></div>
 <div class="lineup"><div class="actors">{{each s.avatars a}}<article class="actor {{a.star==4?'four':'five'}}" data-id="{{a.id}}" data-type="{{a.type}}">
 <div class="portrait"><svg class="tracery" viewBox="0 0 132 144" fill="none"><use href="#display-arch"/></svg>{{if a.face}}<img class="face" src="{{a.face}}">{{/if}}<span class="cons {{if a.typeLabel}}guest{{/if}}">{{a.typeLabel || (a.cons==null?'命座 —':a.cons+'命')}}</span></div>
 <h3>{{a.name}}</h3><div class="character-level">Lv.{{a.level || '—'}}<strong>{{a.star}}★</strong></div>
-<div class="gear">{{if a.typeLabel}}<span class="guestnote">{{a.typeLabel}}角色</span>{{else}}
-{{if a.art || (a.weapon && a.weapon.img)}}<img class="gear-slot weapon {{if a.art && a.art.tilt}}tilt{{/if}}" src="{{a.art ? a.art.img : a.weapon.img}}">{{/if}}
-{{if a.artis}}{{each a.artis.imgs image}}<img class="gear-slot" src="{{image}}">{{/each}}{{/if}}
+<div class="gear {{if a.artis && a.artis.imgs.length>1}}gear-double{{/if}}">{{if a.typeLabel}}<span class="guestnote">{{a.typeLabel}}角色</span>{{else}}
+{{if a.art || (a.weapon && a.weapon.img)}}<span class="gear-frame weapon-frame rarity-{{a.weapon.star || 0}}"><img class="gear-slot weapon" src="{{a.weapon && a.weapon.img ? a.weapon.img : a.art.img}}"></span>{{/if}}
+{{if a.artis && a.artis.imgs.length}}<span class="gear-frame relic-frame {{if a.artis.imgs.length>1}}relic-pair{{/if}}">{{each a.artis.imgs image}}<img class="gear-slot relic" src="{{image}}">{{/each}}</span>{{/if}}
 {{if !a.art && !(a.weapon && a.weapon.img) && !(a.artis && a.artis.imgs.length)}}—{{/if}}{{/if}}</div>
-{{if a.type===1 && a.detailSource==='cached'}}<div class="source">含本地缓存</div>{{/if}}</article>{{/each}}{{if !s.avatars.length}}<p>无角色数据</p>{{/if}}</div>
+</article>{{/each}}{{if !s.avatars.length}}<p>无角色数据</p>{{/if}}</div>
 <aside class="targets {{s.enemies.length===1?'solo':'multi'}}"><h4>讨伐目标</h4>{{each s.enemies en}}<div class="target">{{if en.icon}}<img src="{{en.icon}}">{{/if}}<b>{{en.name}}</b>{{if en.level}}<small>Lv.{{en.level}}</small>{{/if}}</div>{{/each}}{{if !s.enemies.length}}战报未提供{{/if}}</aside></div></section>{{/each}}
 <div class="note"><b>装备说明</b>武器和圣遗物取自查询时的角色资料，可能与通关时不同。助演和试用角色不展示自有装备。</div><footer><svg class="spark" viewBox="0 0 24 24"><use href="#star"/></svg><b>小火花 · 小幻想</b><div class="bar"></div><span class="stamp">米游社战报　获取 {{generatedAt}}</span></footer></main></body></html>
