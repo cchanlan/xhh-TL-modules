@@ -1,3 +1,4 @@
+import { captureStaminaPortrait, bindStaminaPortraits, staminaImage } from './staminaOriginal.js';
 import fs from 'fs';
 import { expeditionView, prepareExpeditionAvatars } from './expeditionData.js';
 import fetch from 'node-fetch';
@@ -728,13 +729,13 @@ export class StaminaService extends plugin {
       const render = isWidget ? this.renderWidgetImage : this.renderPortraitImage;
       const buffer = await render.call(this, e, game, list, displayInfo);
       if (buffer) {
-        segments.push(segment.image(buffer));
+        segments.push(staminaImage(buffer));
         continue;
       }
       // 整组一张渲染失败 → 退回逐张（每张 ds 只有一项），至少不整组丢图
       for (const item of list) {
         const single = await render.call(this, e, game, [item], displayInfo);
-        if (single) segments.push(segment.image(single));
+        if (single) segments.push(staminaImage(single));
       }
     }
 
@@ -1096,17 +1097,20 @@ export class StaminaService extends plugin {
   // 若干 gs/sr/zzz UID → 立绘卡图片 buffer（模板内一行并排，直接出合并图；失败返回 false）
   async renderPortraitImage(e, game, items, displayInfo) {
     const ds = [];
+    const originals = [];
     for (const item of items || []) {
       const d = await this.buildStaminaData(game, item, displayInfo);
+      const original = captureStaminaPortrait(d.portrait);
+      if (original) originals.push(original);
       // 原图取色后再内联；每张卡独立配色，多 UID 并排时互不串色。
       d.palette = await getPortraitPalette(d.portrait);
-      d.portrait = toDataUrl(d.portrait);
+      d.portrait = original?.dataUrl || toDataUrl(d.portrait);
       ds.push(d);
     }
     if (!ds.length) return false;
 
     // 立绘横卡 900px 基准 1.0；两段路径 → ppath 手动给 5 层，插件名「小火花」
-    return renderTpl(e, {
+    const rendered = await renderTpl(e, {
       tpl: 'Tl/Portrait',
       plugin: '小火花',
       tplFile: pluginDir + '/resources/Tl/Portrait.html',
@@ -1120,19 +1124,23 @@ export class StaminaService extends plugin {
       saveId: `Portrait_${game}`,
       reply: false,
     });
+    return bindStaminaPortraits(rendered, originals);
   }
 
   // 单个 gs/sr/zzz UID → 一张立绘卡 segment（体力推送等单图场景）
   async renderPortraitCard(e, game, item, displayInfo) {
     const buffer = await this.renderPortraitImage(e, game, [item], displayInfo);
-    return buffer ? segment.image(buffer) : null;
+    return buffer ? staminaImage(buffer) : null;
   }
 
   // 若干 gs/sr/zzz UID → 桌面小组件卡图片 buffer（模板内一行并排，直接出合并图；失败返回 false）
   async renderWidgetImage(e, game, items, displayInfo) {
     const ds = [];
+    const originals = [];
     for (const item of items || []) {
       const d = await this.buildStaminaData(game, item, displayInfo);
+      const original = captureStaminaPortrait(d.portrait);
+      if (original) originals.push(original);
 
       // 小组件竖卡：仅取 bars[0] 作主资源大数字（中间列表框已按需求移除）
       const [primary] = d.bars || [];
@@ -1142,7 +1150,7 @@ export class StaminaService extends plugin {
       d.palette = await getPortraitPalette(d.portrait);
       // 顶部横幅立绘内联为 data URI：CSS background-image 加载 file:// 不阻塞截图，
       // 偶发会截到背景尚未解码的一帧（渐变底色露出）；内联后像素随 HTML 到位，消除该竞态。
-      if (d.portrait) d.portrait = await toDataUrlTrim(d.portrait, { trimSolid: true });
+      if (d.portrait) d.portrait = await toDataUrlTrim(original?.file || d.portrait, { trimSolid: true });
 
       // 限时活动区块：数据来自 widget 接口自带字段（buildStaminaData 已解析进 d.acts）
       // 与官方桌面小组件同源，零额外请求；条数填 0 即不显示（模板对空数组自动隐藏）
@@ -1153,7 +1161,7 @@ export class StaminaService extends plugin {
     if (!ds.length) return false;
 
     // 小组件竖卡 620px 基准 1.4 提清晰度；body 宽按卡片数撑开，模板内一行并排
-    return renderTpl(e, {
+    const rendered = await renderTpl(e, {
       tpl: 'Tl/Widget',
       plugin: '小火花',
       tplFile: pluginDir + '/resources/Tl/Widget.html',
@@ -1167,12 +1175,13 @@ export class StaminaService extends plugin {
       saveId: `Widget_${game}`,
       reply: false,
     });
+    return bindStaminaPortraits(rendered, originals);
   }
 
   // 单个 gs/sr/zzz UID → 一张桌面小组件卡 segment（单图场景）
   async renderWidgetCard(e, game, item, displayInfo) {
     const buffer = await this.renderWidgetImage(e, game, [item], displayInfo);
-    return buffer ? segment.image(buffer) : null;
+    return buffer ? staminaImage(buffer) : null;
   }
 
   /**
@@ -1182,6 +1191,7 @@ export class StaminaService extends plugin {
   async renderRemindCard(e, info = {}) {
     const { type, item, displayInfo = {} } = info;
     const portrait = pickCharacterPortrait('gs');
+    const original = captureStaminaPortrait(portrait);
     const showUid = await getShowUid(displayInfo.qq);
     const uid = showUid ? item?.uid || '' : '****';
 
@@ -1215,7 +1225,7 @@ export class StaminaService extends plugin {
 
     // 立绘内联为 data URI：CSS background-image 加载 file:// 不阻塞截图，
     // 偶发会截到尚未解码的一帧（渐变底色露出）；内联后像素随 HTML 到位。
-    if (portrait) d.portrait = await toDataUrlTrim(portrait, { trimSolid: true });
+    if (portrait) d.portrait = await toDataUrlTrim(original?.file || portrait, { trimSolid: true });
 
     const image = await renderTpl(e, {
       tpl: 'Tl/Remind',
@@ -1235,7 +1245,7 @@ export class StaminaService extends plugin {
     // 这张提醒卡还是 webp，跟插件其它图不一致。
     // 选 JPEG 时 roundCorners 会自己跳过裁切（JPEG 装不下透明通道，裁了是四个黑角）。
     const rounded = await roundCorners(image, { imgType: getImageFormat() });
-    return segment.image(rounded);
+    return staminaImage(bindStaminaPortraits(rounded, [original]));
   }
 
   async hideUidIfNeeded(data, qq) {

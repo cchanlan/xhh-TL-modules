@@ -51,6 +51,6 @@
     "utils/staminaService.js",
     "utils/expeditionData.js"
   ],
-  "minCoreVersion": "2.1.13",
+  "minCoreVersion": "2.1.30",
   "minNodeVersion": "18.17.0"
 }
